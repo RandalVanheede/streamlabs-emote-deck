@@ -287,6 +287,20 @@ def main():
     call("DELETE", "/api/emotes/kappa.png")
     assert call("GET", "/api/emotes") == [] and "kappa.png" not in server.library._meta()
 
+    # Startup crashes of the windowed app are kept in a log file (and shown in a dialog) instead of vanishing
+    import emote_spawner.__main__ as entry
+    log = entry.report_crash("Traceback (most recent call last):\nModuleNotFoundError: No module named 'segno'",
+                             log=lib / "crash.log", show=False)
+    assert "segno" in log.read_text()
+    shown = []
+    entry.report_crash = lambda details, **kw: shown.append(details)
+    entry.run = lambda: (_ for _ in ()).throw(ImportError("No module named 'segno'"))
+    try:
+        entry.main()
+        raise AssertionError("main() should exit after a startup crash")
+    except SystemExit as e:
+        assert e.code == 1 and "ImportError" in shown[0], shown
+
     server.stop()
     assert not server._thread.is_alive(), "server did not shut down with an overlay connected"
     print("OK")

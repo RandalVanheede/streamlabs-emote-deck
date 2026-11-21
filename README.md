@@ -68,6 +68,11 @@ pyinstaller --windowed --name EmoteDeck --icon assets/icon.icns --paths . --add-
 Redraw the icon (`assets/icon.png`, `.icns`, `.ico`) with `python scripts/make_icon.py`.
 macOS caches app icons per path; if a rebuilt app still shows the old icon, run `killall Dock Finder`.
 
+Build with the same Python environment that has the app's dependencies: activate `.venv`, run
+`pip install -r requirements.txt pyinstaller` again after pulling changes, and check that PyInstaller's log says
+`Python environment: …/.venv`. A missing module only shows up when the app starts. If the packaged app crashes at startup
+it shows a dialog and writes `EmoteDeck-error.log` in your home folder.
+
 The packaged app keeps its library in the OS app-data folder: `%APPDATA%\StreamLabsEmoteSpawner` (Windows),
 `~/Library/Application Support/StreamLabsEmoteSpawner` (macOS).
 If a packaged app opens no window, run it from a terminal to see the error, e.g.
