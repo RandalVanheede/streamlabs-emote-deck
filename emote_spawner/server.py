@@ -312,10 +312,11 @@ class HTTPServerManager:
 
         @api.patch("/settings")
         async def update_settings(changes: dict = Body(...)):
+            old = self.library.app_settings()
             result = self.library.update_app_settings(changes)
-            if "channel" in changes:
+            if result["channel"] != old["channel"]:  # restarting drops live connections, so only when it changed
                 self._restart_chat()
-            if "remote_enabled" in changes:
+            if result["remote_enabled"] != old["remote_enabled"]:
                 await self._restart_remote()
             return result
 
@@ -383,7 +384,8 @@ class HTTPServerManager:
         # Use the stored spelling: on case-insensitive disks (macOS, Windows) "KAPPA.PNG" would otherwise slip past
         # the per-emote cooldown and miss the emote's settings
         wanted = Path(filename).name.casefold()
-        real = next((e["filename"] for e in self.library.list_images() if e["filename"].casefold() == wanted), None)
+        real = next((p.name for p in self.library.library_dir.iterdir()  # names only: cheaper than list_images() per request
+                     if p.name.casefold() == wanted and p.suffix.lower() in ALLOWED_EXTENSIONS and p.is_file()), None)
         if real is None:  # unknown, or not an emote (e.g. its sound)
             raise HTTPException(status_code=404, detail=f"Emote not found: {filename}")
         return self.library.library_dir / real
@@ -442,8 +444,13 @@ class HTTPServerManager:
 
         @app.get("/api/emotes", dependencies=[Depends(paired)])
         async def emotes():
-            return [{"filename": e["filename"], "v": (self.library.library_dir / e["filename"]).stat().st_mtime_ns}
-                    for e in self.library.list_images()]
+            result = []
+            for e in self.library.list_images():
+                try:  # v is a cache-buster; microseconds keep it below 2**53 so JSON/JS stay exact
+                    result.append({"filename": e["filename"], "v": (self.library.library_dir / e["filename"]).stat().st_mtime_ns // 1000})
+                except OSError:  # deleted since listing
+                    pass
+            return result
 
         @app.post("/api/fire/{filename}", dependencies=[Depends(paired)])
         async def fire(filename: str, request: Request):
@@ -464,7 +471,8 @@ class HTTPServerManager:
                 await asyncio.wait_for(self._remote_task, 5)
             except Exception:
                 pass
-            self._remote_task = self._remote_server = None
+            finally:
+                self._remote_task = self._remote_server = None
 
     async def _restart_remote(self):
         """Start or stop the phone remote listener from the settings. Runs on the server loop."""

@@ -160,8 +160,15 @@ async function fire(filename, pad) {
   setTimeout(() => pad.classList.remove("pressed"), 160);
   navigator.vibrate?.(15);
   try {
-    const res = await fetch(`/api/fire/${encodeURIComponent(filename)}`, { method: "POST", headers: { "X-Remote": "1" } });
+    const res = await fetch(`/api/fire/${encodeURIComponent(filename)}`,
+      { method: "POST", headers: { "X-Remote": "1" }, signal: AbortSignal.timeout(4000) });  // flaky Wi-Fi: fail visibly
     if (res.status === 401) return ($("unpaired").hidden = false);
+    if (res.status === 404) {  // removed on the PC since the last refresh
+      pad.classList.add("failed");
+      setTimeout(() => pad.classList.remove("failed"), 600);
+      toast("That emote was removed on the PC");
+      return load();
+    }
     if (!res.ok) throw new Error(res.status);
     setDot("ok");
   } catch {

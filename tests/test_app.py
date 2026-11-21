@@ -243,7 +243,11 @@ def main():
     status_code, headers, _ = remote("GET", f"/pair?key={key}")
     cookie_header = headers.get("set-cookie", "")
     assert status_code == 303 and f"remote={key}" in cookie_header and "HttpOnly" in cookie_header and "SameSite=strict" in cookie_header, headers
-    assert [e["filename"] for e in json.loads(remote("GET", "/api/emotes", cookie=key)[2])] == ["kappa.png"]
+    (lib / "folder.png").mkdir()  # a folder named like an image is not an emote
+    listed = json.loads(remote("GET", "/api/emotes", cookie=key)[2])
+    assert [e["filename"] for e in listed] == ["kappa.png"] and listed[0]["v"] < 2**53, listed
+    assert remote("GET", "/img/folder.png", cookie=key)[0] == 404 and remote("POST", "/api/fire/folder.png", headers={"X-Remote": "1"}, cookie=key)[0] == 404
+    (lib / "folder.png").rmdir()
     assert remote("GET", "/img/kappa.png", cookie=key)[2][:4] == b"\x89PNG"
     for hidden in ("settings.json", "deck.json", "kappa.png.mp3"):  # only emote images, never sounds or settings
         assert remote("GET", f"/img/{hidden}", cookie=key)[0] == 404, hidden
@@ -262,6 +266,9 @@ def main():
     assert status("PATCH", "/api/settings", body=b'{"remote_token": "mine"}', headers={"Content-Type": "application/json"}) == 400
     call("POST", "/api/settings/remote-token")  # unpair: the old cookie stops working
     assert remote("GET", "/api/emotes", cookie=key)[0] == 401 and remote("GET", f"/pair?key={key}")[0] == 403
+    task = server._remote_task
+    patch_settings({"remote_enabled": True})  # unchanged value: must not restart the listener
+    assert server._remote_task is task and not task.done()
     patch_settings({"remote_enabled": False})
     assert remote_closed() and call("GET", "/api/info")["remote"] == "off"
     # Busy port: reported, and the main server keeps working

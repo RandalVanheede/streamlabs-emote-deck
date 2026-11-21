@@ -98,7 +98,11 @@ class Library:
         order = {name: i for i, name in enumerate(self.app_settings()["order"])}
         images = []
         for p in sorted(self.library_dir.iterdir(), key=lambda p: (order.get(p.name, len(order)), p.name)):
-            if p.suffix.lower() in ALLOWED_EXTENSIONS:
+            if p.suffix.lower() not in ALLOWED_EXTENSIONS:
+                continue
+            try:
+                if not p.is_file():  # a folder called "x.png" is not an emote
+                    continue
                 images.append({
                     "filename": p.name,
                     "size_kb": p.stat().st_size // 1024,
@@ -106,6 +110,8 @@ class Library:
                     "sound_version": self.sound_version(p.name),
                     **self.settings(p.name),
                 })
+            except OSError:  # deleted while listing
+                continue
         return images
 
     def delete_image(self, filename: str) -> bool:
