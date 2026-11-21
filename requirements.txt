@@ -3,3 +3,4 @@ uvicorn[standard]==0.34.0
 pywebview==5.4
 Pillow==11.1.0
 certifi==2026.10.23
+segno==1.6.6

@@ -24,6 +24,8 @@ def get_config():
         library_dir = data_dir
         host = "127.0.0.1"
         port = 8765  # fixed so the OBS Browser Source URL stays valid
+        remote_host = "0.0.0.0"  # phone remote: only listens while switched on in Settings
+        remote_port = 8766
         spawn_prefix = "spawn_"
         max_library_size_mb = 500
 

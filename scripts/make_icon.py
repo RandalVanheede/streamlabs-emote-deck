@@ -1,4 +1,4 @@
-"""Draws the app icon: assets/icon.png (1024px), icon.icns (macOS), icon.ico (Windows). Run: python scripts/make_icon.py"""
+"""Draws the app icon: assets/icon.png (1024px), icon.icns (macOS), icon.ico (Windows), ui/icon.png (phone remote). Run: python scripts/make_icon.py"""
 
 import math
 from pathlib import Path
@@ -74,7 +74,8 @@ def main():
     # Native formats so PyInstaller uses them as-is (no conversion step that depends on its environment)
     icon.save(OUT.with_suffix(".icns"))
     icon.save(OUT.with_suffix(".ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    print(f"wrote {OUT} (+ .icns, .ico)")
+    icon.resize((512, 512), Image.LANCZOS).save(OUT.parent.parent / "emote_spawner" / "ui" / "icon.png")  # phone remote
+    print(f"wrote {OUT} (+ .icns, .ico, emote_spawner/ui/icon.png)")
 
 
 if __name__ == "__main__":

@@ -119,6 +119,9 @@ dialog p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
   color: #D9D4EA; font-size: 13px; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); user-select: text; }
 select.field { cursor: pointer; }
 .field:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
+#remote-qr { width: 200px; height: 200px; border-radius: 12px; background: #fff; image-rendering: pixelated; flex: none; }
+.check { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--led); cursor: pointer; }
 .dialog-actions { display: flex; justify-content: flex-end; }
 
 /* Animation previews: looping versions of the overlay effects */
@@ -261,6 +264,24 @@ select.field { cursor: pointer; }
       <p><b>Ctrl+Shift+1</b> to <b>Ctrl+Shift+0</b> fire pads 1 to 10 (the small number on each pad), also while your
         game has focus. Drag pads to change which number they get.</p>
       <p id="hotkey-status" role="status"></p>
+    </section>
+    <section aria-labelledby="remote-h">
+      <h3 id="remote-h">Phone remote</h3>
+      <p>Show your emotes on a phone and fire them from there. Managing emotes stays here. The phone and this PC must be on
+        the same Wi-Fi. Only turn this on at home or on another network you trust: the connection isn't encrypted.</p>
+      <label class="check"><input type="checkbox" id="set-remote"> Turn on phone remote</label>
+      <p id="remote-status" role="status"></p>
+      <div id="remote-pair" hidden>
+        <div class="row" style="align-items: flex-start; gap: 16px">
+          <img id="remote-qr" alt="QR code for pairing your phone" hidden>
+          <div style="flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 10px">
+            <p>Scan the code with your phone's camera and open the link. After that the phone stays paired.</p>
+            <p>Address: <b id="remote-address"></b></p>
+            <p>The first time, Windows or macOS may ask to allow network access. Allow it for private networks.</p>
+            <div class="row"><button type="button" class="ghost" id="unpair">Unpair all phones</button></div>
+          </div>
+        </div>
+      </div>
     </section>
     <section aria-labelledby="links-h">
       <h3 id="links-h">Spawn links for bots</h3>
@@ -528,6 +549,7 @@ function renderSettings() {
   $("set-size-out").textContent = settings.size + " px";
   $("set-position").value = settings.position;
   $("set-duration").value = settings.duration;
+  $("set-remote").checked = settings.remote_enabled;
   $("set-channel").value = settings.channel;
   $("set-cd-global").value = settings.cooldown_global;
   $("set-cd-emote").value = settings.cooldown_emote;
@@ -540,6 +562,25 @@ $("open-settings").onclick = async () => {
   settings = await api("GET", "/settings");
   renderSettings();
   $("settings").showModal();
+  loadRemote();
+};
+async function loadRemote() {
+  try {
+    const r = await api("GET", "/remote");
+    $("remote-pair").hidden = !r.enabled;
+    $("remote-qr").hidden = !r.qr;
+    if (r.qr) $("remote-qr").src = r.qr;
+    $("remote-address").textContent = r.address || "no network found";
+  } catch (err) { hint(err.message, true); }
+}
+$("set-remote").onchange = async () => {
+  await saveSetting({ remote_enabled: $("set-remote").checked });
+  await loadRemote();
+};
+$("unpair").onclick = async () => {
+  if (!confirm("Unpair all phones? They stop working until you scan the new QR code.")) return;
+  await api("POST", "/settings/remote-token");
+  await loadRemote();
 };
 document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => copyText($(b.dataset.copy), b)));
 $("new-token").onclick = async () => {
@@ -568,6 +609,7 @@ async function pollOverlay() {
     $("led").classList.toggle("on", info.overlays > 0);
     $("status-text").textContent = info.overlays ? "Overlay connected" : "No overlay open";
     $("hotkey-status").textContent = info.hotkeys;
+    $("remote-status").textContent = info.remote === "off" ? "" : info.remote;
     $("chat-status").textContent = info.chat === "off" ? "Chat commands are off." : `Chat: ${info.chat}`;
   } catch { $("status-text").textContent = "Server not reachable"; }
 }

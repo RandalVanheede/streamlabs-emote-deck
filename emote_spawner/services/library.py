@@ -30,6 +30,7 @@ SETTINGS = {
     "cooldown_emote": (5, _number(0, 600), "Cooldown must be 0 to 600 seconds"),
     "channel": ("", lambda v: isinstance(v, str) and (v == "" or re.fullmatch(r"\w{3,25}", v) is not None),
                 "Twitch channel names are 3 to 25 letters, digits or underscores"),
+    "remote_enabled": (False, lambda v: isinstance(v, bool), "Phone remote must be on or off"),
     "order": ([], lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v), "Order must be a list of file names"),
 }
 COMMAND_RE = re.compile(r"[a-z0-9_]{1,25}")
@@ -193,8 +194,10 @@ class Library:
             stored = json.loads(path.read_text())
         except (FileNotFoundError, ValueError):
             stored = {}
-        if not stored.get("token"):
-            stored["token"] = secrets.token_urlsafe(16)
+        missing = [k for k in ("token", "remote_token") if not stored.get(k)]
+        for key in missing:
+            stored[key] = secrets.token_urlsafe(16)
+        if missing:
             _write_json(path, stored)
         return {**{k: default for k, (default, _, _) in SETTINGS.items()}, **stored}
 
@@ -210,11 +213,13 @@ class Library:
         _write_json(self.library_dir / "settings.json", current)
         return current
 
-    def regenerate_token(self) -> str:
+    def regenerate_token(self, key: str = "token") -> str:
+        """New random key: "token" (bot spawn links) or "remote_token" (paired phones)."""
+        assert key in ("token", "remote_token")
         current = self.app_settings()
-        current["token"] = secrets.token_urlsafe(16)
+        current[key] = secrets.token_urlsafe(16)
         _write_json(self.library_dir / "settings.json", current)
-        return current["token"]
+        return current[key]
 
     # A sound is stored next to its emote as "<emote filename><audio ext>", e.g. kappa.png.mp3
     def sound_for(self, filename: str) -> str | None:

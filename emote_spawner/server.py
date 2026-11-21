@@ -4,6 +4,7 @@ import asyncio
 import json
 import random
 import secrets
+import socket
 import tempfile
 import threading
 import time
@@ -11,9 +12,10 @@ from pathlib import Path
 
 from contextlib import asynccontextmanager
 
+import segno
 import uvicorn
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -23,6 +25,24 @@ from emote_spawner.services.library import (
 )
 
 DECK_HTML = Path(__file__).parent / "ui" / "deck.html"
+REMOTE_HTML = Path(__file__).parent / "ui" / "remote.html"
+APP_ICON = Path(__file__).parent / "ui" / "icon.png"  # inside the package so --collect-data bundles it
+MANIFEST = {
+    "name": "Emote Deck remote", "short_name": "Emotes", "start_url": "/", "display": "fullscreen",
+    "background_color": "#1E1B2E", "theme_color": "#1E1B2E",
+    "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}],
+}
+
+
+def lan_ip() -> str | None:
+    """The PC's address on the local network (what the phone must connect to), or None without a network."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))  # UDP connect sends nothing; it only makes the OS pick the outgoing interface
+            ip = s.getsockname()[0]
+    except OSError:
+        return None
+    return None if ip.startswith("127.") else ip
 
 
 class LibraryFiles(StaticFiles):
@@ -163,6 +183,9 @@ class HTTPServerManager:
         self.port = config.port
         self._clients: set[asyncio.Queue] = set()
         self._chat_task: asyncio.Task | None = None
+        self._remote_server: uvicorn.Server | None = None
+        self._remote_task: asyncio.Task | None = None
+        self._remote_lock = asyncio.Lock()  # two quick on/off toggles must not interleave
         self._loop: asyncio.AbstractEventLoop | None = None
         self.hotkey_status = "Hotkeys only work while the app window has focus."
         self.chat_status = "off"
@@ -182,9 +205,11 @@ class HTTPServerManager:
         async def lifespan(app):
             self._loop = asyncio.get_running_loop()
             self._restart_chat()
+            await self._restart_remote()
             yield
             if self._chat_task:
                 self._chat_task.cancel()
+            await self._stop_remote()
 
         app = FastAPI(title="StreamLabs Emote Spawner", lifespan=lifespan)
         # DNS rebinding: a website re-pointing its own domain at 127.0.0.1 would otherwise read our pages as same-origin
@@ -275,7 +300,7 @@ class HTTPServerManager:
         @api.get("/info")
         async def info():
             return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS,
-                    "chat": self.chat_status, "hotkeys": self.hotkey_status}
+                    "chat": self.chat_status, "hotkeys": self.hotkey_status, "remote": self.remote_status}
 
         @api.post("/spawn/{filename}")
         async def spawn(filename: str):
@@ -290,11 +315,28 @@ class HTTPServerManager:
             result = self.library.update_app_settings(changes)
             if "channel" in changes:
                 self._restart_chat()
+            if "remote_enabled" in changes:
+                await self._restart_remote()
             return result
 
         @api.post("/settings/token")
         async def new_token():
             return {"token": self.library.regenerate_token()}
+
+        @api.get("/remote")
+        async def remote_info():
+            cfg, ip = self.library.app_settings(), lan_ip()
+            address = f"http://{ip}:{self.config.remote_port}" if ip else None
+            qr = None
+            if cfg["remote_enabled"] and address:
+                qr = segno.make(f"{address}/pair?key={cfg['remote_token']}", error="m").svg_data_uri(
+                    scale=6, border=2, dark="#1E1B2E", light="#FFFFFF")
+            return {"enabled": cfg["remote_enabled"], "status": self.remote_status, "address": address, "qr": qr}
+
+        @api.post("/settings/remote-token")
+        async def new_remote_token():
+            self.library.regenerate_token("remote_token")  # paired phones stop working; the QR changes
+            return {"ok": True}
 
         @api.get("/emotes")
         async def list_emotes():
@@ -357,6 +399,91 @@ class HTTPServerManager:
                 self._loop.call_soon_threadsafe(fire)
             except RuntimeError:  # loop closed while the app shuts down
                 pass
+
+    @property
+    def remote_status(self) -> str:
+        task, server, port = self._remote_task, self._remote_server, self.config.remote_port
+        if not task:
+            return "off"
+        if task.done():
+            return f"Can't listen on port {port}: another program is using it, or the firewall blocked it."
+        return f"Listening on port {port}" if server.started else "Starting…"
+
+    def _remote_app(self) -> FastAPI:
+        """What a paired phone can reach: the pad list, the pad images and a fire button. Nothing else."""
+        app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+        def key_ok(value: str) -> bool:
+            return secrets.compare_digest(value.encode(), self.library.app_settings()["remote_token"].encode())
+
+        def paired(request: Request):
+            if not key_ok(request.cookies.get("remote", "")):
+                raise HTTPException(status_code=401, detail="Not paired")
+
+        @app.get("/pair")
+        async def pair(key: str = ""):
+            if not key_ok(key):
+                raise HTTPException(status_code=403, detail="Wrong or old pairing key. Scan the QR code in Emote Deck again.")
+            response = RedirectResponse("/", status_code=303)
+            response.set_cookie("remote", key, max_age=365 * 24 * 3600, httponly=True, samesite="strict")
+            return response
+
+        @app.get("/")
+        async def page():
+            return FileResponse(REMOTE_HTML, headers={"Cache-Control": "no-cache"})
+
+        @app.get("/manifest.webmanifest")
+        async def manifest():
+            return JSONResponse(MANIFEST, media_type="application/manifest+json")
+
+        @app.get("/icon.png")
+        async def icon():
+            return FileResponse(APP_ICON)
+
+        @app.get("/api/emotes", dependencies=[Depends(paired)])
+        async def emotes():
+            return [{"filename": e["filename"], "v": (self.library.library_dir / e["filename"]).stat().st_mtime_ns}
+                    for e in self.library.list_images()]
+
+        @app.post("/api/fire/{filename}", dependencies=[Depends(paired)])
+        async def fire(filename: str, request: Request):
+            if request.headers.get("x-remote") != "1":  # a custom header can't be sent cross-site without a CORS preflight
+                raise HTTPException(status_code=403, detail="Forbidden")
+            return {"overlays": self._broadcast(self._emote_path(filename).name)["overlays"]}  # the streamer's own device: no cooldown
+
+        @app.get("/img/{filename}", dependencies=[Depends(paired)])
+        async def image(filename: str):
+            return FileResponse(self._emote_path(filename), headers={"Cache-Control": "no-cache"})
+
+        return app
+
+    async def _stop_remote(self):
+        if self._remote_task:
+            self._remote_server.should_exit = True
+            try:
+                await asyncio.wait_for(self._remote_task, 5)
+            except Exception:
+                pass
+            self._remote_task = self._remote_server = None
+
+    async def _restart_remote(self):
+        """Start or stop the phone remote listener from the settings. Runs on the server loop."""
+        async with self._remote_lock:
+            await self._stop_remote()
+            if not self.library.app_settings()["remote_enabled"]:
+                return
+            server = uvicorn.Server(uvicorn.Config(
+                self._remote_app(), host=self.config.remote_host, port=self.config.remote_port,
+                log_config=None, lifespan="off", timeout_graceful_shutdown=1,
+            ))
+
+            async def run():
+                try:
+                    await server.serve()
+                except SystemExit:  # uvicorn exits when it can't bind the port; that must not stop the main server
+                    pass
+
+            self._remote_server, self._remote_task = server, asyncio.create_task(run())
 
     def _restart_chat(self):
         """(Re)join the Twitch channel from the settings. Runs on the server loop."""

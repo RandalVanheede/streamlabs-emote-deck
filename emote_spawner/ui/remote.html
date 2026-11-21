@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1E1B2E">
+<title>Emote Deck remote</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<style>
+:root {
+  --chassis: #1E1B2E; --panel: #262238; --well: #15131F; --raised: #302B47; --raised-hi: #3A3456;
+  --text: #ECE8F7; --muted: #A39DBB; --led: #FFB23E; --led-ink: #2A1A00; --bad: #F26B5B;
+  font-family: -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--chassis); color: var(--text); overflow: hidden;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+body { height: 100dvh; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--led); outline-offset: 2px; }
+
+#bar { flex: none; height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 16px; }
+#dot { width: 10px; height: 10px; border-radius: 50%; background: #5A5470; }
+#dot.ok { background: var(--led); box-shadow: 0 0 10px 2px rgba(255,178,62,.6); }
+#dot.bad { background: var(--bad); }
+#gear { all: unset; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 12px; cursor: pointer; color: var(--muted); }
+#gear:active { background: var(--raised); }
+
+/* The grid fills the screen: pads never scroll, and a pad's cell never moves (cell = its position in the PC deck) */
+#grid { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 4px 10px 12px;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
+.pad { all: unset; box-sizing: border-box; min-width: 0; min-height: 0; border-radius: clamp(10px, 4vmin, 24px); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(180deg, #433D63 0%, #2F2B47 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -2px 0 rgba(0,0,0,.35), 0 4px 0 #14121F, 0 8px 14px rgba(0,0,0,.35);
+  transition: transform 70ms ease-out, box-shadow 70ms ease-out; }
+.pad img { width: 86%; height: 86%; object-fit: contain; pointer-events: none; }
+.pad.pressed { transform: translateY(4px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 2px var(--led), 0 0 28px 5px rgba(255,178,62,.55); }
+.pad.failed { box-shadow: inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 3px var(--bad), 0 0 24px 4px rgba(242,107,91,.5); }
+
+.message { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 32px; text-align: center; background: var(--chassis); }
+.message[hidden] { display: none; }
+.message h1 { margin: 0; font-size: 22px; }
+.message p { margin: 0; max-width: 32ch; color: var(--muted); line-height: 1.45; }
+#empty { position: absolute; inset: 44px 0 0; display: flex; align-items: center; justify-content: center; padding: 32px; text-align: center; color: var(--muted); }
+#empty[hidden] { display: none; }
+
+#toast { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; padding: 10px 16px; border-radius: 12px; background: var(--bad);
+  color: #fff; font-weight: 600; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#toast.show { opacity: 1; }
+
+dialog { width: min(360px, calc(100vw - 32px)); border: 0; border-radius: 24px; padding: 22px; background: var(--panel); color: var(--text);
+  box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+dialog::backdrop { background: rgba(10,8,18,.6); }
+dialog h2 { margin: 0 0 16px; font-size: 20px; }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.setting label, .setting span.label { font-size: 15px; }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper output { min-width: 32px; text-align: center; font-size: 18px; font-weight: 700; }
+.btn { all: unset; box-sizing: border-box; min-width: 44px; min-height: 44px; padding: 0 16px; display: flex; align-items: center; justify-content: center;
+  border-radius: 12px; background: var(--raised); font-size: 16px; cursor: pointer; }
+.btn:active { background: var(--raised-hi); }
+.btn:focus-visible { outline: 3px solid var(--led); outline-offset: 2px; }
+.btn.primary { background: linear-gradient(180deg, #FFC566, #FFA924); color: var(--led-ink); font-weight: 700; width: 100%; margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .pad, #toast { transition: none; } }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span id="dot" role="img" aria-label="Connection to the PC"></span>
+  <button id="gear" aria-label="Grid settings">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</div>
+<div id="grid"></div>
+<div id="empty" hidden>No emotes yet. Add some in Emote Deck on your PC.</div>
+
+<div id="unpaired" class="message" hidden>
+  <h1>Not paired yet</h1>
+  <p>Open Emote Deck on your PC, go to Settings → Phone remote, and scan the QR code with this phone's camera.</p>
+</div>
+<div id="toast" role="status"></div>
+
+<dialog id="sheet" aria-labelledby="sheet-h">
+  <h2 id="sheet-h">Grid</h2>
+  <p id="orient-note" style="margin: -8px 0 14px; font-size: 13px; color: var(--muted)"></p>
+  <div class="setting"><span class="label" id="cols-l">Columns</span>
+    <div class="stepper" role="group" aria-labelledby="cols-l">
+      <button class="btn" data-step="cols" data-by="-1" aria-label="Fewer columns">−</button><output id="cols-out"></output>
+      <button class="btn" data-step="cols" data-by="1" aria-label="More columns">+</button></div></div>
+  <div class="setting"><span class="label" id="rows-l">Rows</span>
+    <div class="stepper" role="group" aria-labelledby="rows-l">
+      <button class="btn" data-step="rows" data-by="-1" aria-label="Fewer rows">−</button><output id="rows-out"></output>
+      <button class="btn" data-step="rows" data-by="1" aria-label="More rows">+</button></div></div>
+  <p id="fit-note" style="margin: 0 0 12px; font-size: 13px; color: var(--muted)"></p>
+  <button class="btn" id="fullscreen" style="width: 100%" hidden>Fullscreen</button>
+  <button class="btn primary" id="close">Done</button>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const stem = (f) => f.replace(/\.[^.]+$/, "");
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const store = {  // localStorage can throw (private mode, blocked storage); the page must work without it
+  get(key, fallback) { try { return Number(localStorage.getItem(key)) || fallback; } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch {} },
+};
+// One grid size per orientation: a 4 × 3 grid makes tall slabs in portrait, and the phone gets rotated
+const portrait = matchMedia("(orientation: portrait)");
+const orient = () => (portrait.matches ? "p" : "l");
+const defaults = { p: [3, 4], l: [4, 3] };
+let cols, rows, emotes = [], listKey = "";
+function loadGrid() {
+  const [c, r] = defaults[orient()];
+  cols = clamp(store.get(`remote.cols.${orient()}`, c), 1, 8);
+  rows = clamp(store.get(`remote.rows.${orient()}`, r), 1, 8);
+}
+loadGrid();
+portrait.onchange = () => { loadGrid(); render(); };
+
+function render() {
+  const effRows = Math.max(rows, Math.ceil(emotes.length / cols));  // more emotes than cells: rows grow, pads shrink
+  const grid = $("grid");
+  grid.style.setProperty("--cols", cols);
+  grid.style.setProperty("--rows", effRows);
+  grid.replaceChildren(...emotes.map((e) => {
+    const pad = document.createElement("button");
+    pad.className = "pad";
+    pad.setAttribute("aria-label", `Fire ${stem(e.filename)}`);
+    const img = document.createElement("img");
+    img.src = `/img/${encodeURIComponent(e.filename)}?v=${e.v}`;
+    img.alt = "";
+    pad.append(img);
+    pad.onclick = () => fire(e.filename, pad);
+    return pad;
+  }));
+  $("empty").hidden = emotes.length > 0;
+  $("orient-note").textContent = `Saved separately for ${portrait.matches ? "portrait" : "landscape"}.`;
+  $("cols-out").textContent = cols;
+  $("rows-out").textContent = rows;
+  $("fit-note").textContent = emotes.length > cols * rows
+    ? `${emotes.length} emotes don't fit ${cols} × ${rows}, so the pads are made smaller.` : "";
+}
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2500);
+}
+function setDot(state) { $("dot").className = state; }
+
+async function fire(filename, pad) {
+  pad.classList.add("pressed");
+  setTimeout(() => pad.classList.remove("pressed"), 160);
+  navigator.vibrate?.(15);
+  try {
+    const res = await fetch(`/api/fire/${encodeURIComponent(filename)}`, { method: "POST", headers: { "X-Remote": "1" } });
+    if (res.status === 401) return ($("unpaired").hidden = false);
+    if (!res.ok) throw new Error(res.status);
+    setDot("ok");
+  } catch {
+    pad.classList.add("failed");
+    setTimeout(() => pad.classList.remove("failed"), 600);
+    setDot("bad");
+    toast("Can't reach the PC");
+  }
+}
+
+async function load() {
+  try {
+    const res = await fetch("/api/emotes", { cache: "no-store" });
+    if (res.status === 401) return ($("unpaired").hidden = false);
+    $("unpaired").hidden = true;
+    const list = await res.json();
+    setDot("ok");
+    const key = JSON.stringify(list);
+    if (key !== listKey) { listKey = key; emotes = list; render(); }  // redraw only on change (reorder/add/remove on the PC)
+  } catch { setDot("bad"); }
+}
+
+document.querySelectorAll("[data-step]").forEach((b) => (b.onclick = () => {
+  if (b.dataset.step === "cols") { cols = clamp(cols + Number(b.dataset.by), 1, 8); store.set(`remote.cols.${orient()}`, cols); }
+  else { rows = clamp(rows + Number(b.dataset.by), 1, 8); store.set(`remote.rows.${orient()}`, rows); }
+  render();
+}));
+$("gear").onclick = () => $("sheet").showModal();
+$("close").onclick = () => $("sheet").close();
+if (document.documentElement.requestFullscreen) {
+  $("fullscreen").hidden = false;
+  $("fullscreen").onclick = () => {
+    (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+    $("sheet").close();
+  };
+}
+
+render();
+load();
+setInterval(load, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

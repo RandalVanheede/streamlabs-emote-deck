@@ -25,6 +25,17 @@ python -m emote_spawner
 6. Hotkeys: **Ctrl+Shift+1 … Ctrl+Shift+0** fire pads 1–10 (the small number on each pad), also while a game has
    focus. On macOS this needs **System Settings → Privacy & Security → Accessibility** for EmoteDeck (or your
    terminal when running from source); restart the app after allowing it. Linux: only while the app has focus.
+7. Phone remote: **Settings → Phone remote → Turn on**, scan the QR code with your phone's camera and open the link.
+   The phone then shows only the emote icons (in deck order) and fires them; everything else is managed on the PC.
+   The gear on the phone sets the grid size, saved separately for portrait and landscape; if there are more emotes
+   than cells, the pads shrink so everything fits without scrolling. Phone taps ignore cooldowns, like your own pads.
+   - Phone and PC must be on the same Wi-Fi (not guest Wi-Fi with client isolation, VPN or mobile data).
+   - It is plain HTTP, so only use it on a network you trust. **Unpair all phones** makes the old QR code useless.
+   - It runs on a separate port (8766) that only exists while the remote is on. It can list the pads, load their
+     images and fire them, nothing else. The first time, Windows/macOS may ask to allow network access (private networks).
+   - If the PC's address changes (router DHCP), scan the new QR code, or reserve the PC's address in your router.
+   - Over plain HTTP, Chrome on Android usually can't install it as a standalone app: "Add to Home screen" gives a
+     shortcut that opens in the browser. Use the Fullscreen button in the phone's gear menu.
 
 Each spawn shows for the display time (default 3 s) with a quick (0.15 s) fade in and out, in the centre or at a
 random spot, at the size you pick (**Settings → Overlay**). Emotes without an animation also pop in with a bounce.
@@ -46,12 +57,12 @@ Build on the OS you target (PyInstaller does not cross-compile). `pip install py
 
 Windows (single `EmoteDeck.exe`):
 ```bash
-pyinstaller --onefile --windowed --name EmoteDeck --icon assets/icon.ico --paths . --add-data "emote_spawner/ui/deck.html:emote_spawner/ui" emote_spawner/__main__.py
+pyinstaller --onefile --windowed --name EmoteDeck --icon assets/icon.ico --paths . --add-data "emote_spawner/ui:emote_spawner/ui" emote_spawner/__main__.py
 ```
 
 macOS (`dist/EmoteDeck.app`; no `--onefile`, it does not suit .app bundles):
 ```bash
-pyinstaller --windowed --name EmoteDeck --icon assets/icon.icns --paths . --add-data "emote_spawner/ui/deck.html:emote_spawner/ui" emote_spawner/__main__.py
+pyinstaller --windowed --name EmoteDeck --icon assets/icon.icns --paths . --add-data "emote_spawner/ui:emote_spawner/ui" emote_spawner/__main__.py
 ```
 
 Redraw the icon (`assets/icon.png`, `.icns`, `.ico`) with `python scripts/make_icon.py`.

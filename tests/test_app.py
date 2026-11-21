@@ -1,5 +1,6 @@
 """Self-check: run with `python -m tests.test_app` (no extra deps)."""
 
+import http.client
 import io
 import json
 import socket
@@ -54,6 +55,7 @@ def main():
 
     class Cfg:
         library_dir, host, port = lib, "127.0.0.1", 8799
+        remote_host, remote_port = "127.0.0.1", 8798
         irc = ("127.0.0.1", irc_port, False)
 
     server = HTTPServerManager(Cfg)
@@ -204,6 +206,73 @@ def main():
                       headers={"Content-Type": "application/json"}) == 400, bad
     rename("Kappa%20Pride.png", "kappa")
     call("DELETE", "/api/emotes/zebra.png")
+
+    # Phone remote: separate listener with its own key, off by default
+    def remote(method, path, headers=None, cookie=None):
+        c = http.client.HTTPConnection("127.0.0.1", 8798, timeout=5)
+        h = dict(headers or {})
+        if cookie:
+            h["Cookie"] = f"remote={cookie}"
+        c.request(method, path, headers=h)
+        r = c.getresponse()
+        return r.status, dict(r.getheaders()), r.read()
+
+    def remote_closed():
+        try:
+            remote("GET", "/")
+            return False
+        except OSError:
+            return True
+
+    def wait_for(check, seconds=5):
+        for _ in range(int(seconds * 20)):
+            if check():
+                return True
+            time.sleep(0.05)
+        return False
+
+    assert remote_closed() and call("GET", "/api/info")["remote"] == "off"
+    patch_settings({"remote_enabled": True})
+    assert wait_for(lambda: call("GET", "/api/info")["remote"].startswith("Listening")), call("GET", "/api/info")
+    assert b"Emote Deck remote" in remote("GET", "/")[2] and remote("GET", "/manifest.webmanifest")[0] == 200
+    for method, path in (("GET", "/api/emotes"), ("POST", "/api/fire/kappa.png"), ("GET", "/img/kappa.png")):
+        assert remote(method, path, headers={"X-Remote": "1"})[0] == 401, path  # not paired
+    key = call("GET", "/api/settings")["remote_token"]
+    assert key != call("GET", "/api/settings")["token"]
+    assert remote("GET", "/pair?key=wrong")[0] == 403
+    status_code, headers, _ = remote("GET", f"/pair?key={key}")
+    cookie_header = headers.get("set-cookie", "")
+    assert status_code == 303 and f"remote={key}" in cookie_header and "HttpOnly" in cookie_header and "SameSite=strict" in cookie_header, headers
+    assert [e["filename"] for e in json.loads(remote("GET", "/api/emotes", cookie=key)[2])] == ["kappa.png"]
+    assert remote("GET", "/img/kappa.png", cookie=key)[2][:4] == b"\x89PNG"
+    for hidden in ("settings.json", "deck.json", "kappa.png.mp3"):  # only emote images, never sounds or settings
+        assert remote("GET", f"/img/{hidden}", cookie=key)[0] == 404, hidden
+    assert remote("POST", "/api/fire/kappa.png", cookie=key)[0] == 403  # needs the X-Remote header
+    patch_settings({"cooldown_global": 60, "cooldown_emote": 60})  # the phone is the streamer's device: no cooldown
+    before = server._last_spawn["kappa.png"]
+    assert remote("POST", "/api/fire/kappa.png", headers={"X-Remote": "1"}, cookie=key)[0] == 200
+    assert server._last_spawn["kappa.png"] > before
+    assert remote("POST", "/api/fire/nope.png", headers={"X-Remote": "1"}, cookie=key)[0] == 404
+    patch_settings({"cooldown_global": 0, "cooldown_emote": 0})
+    info = call("GET", "/api/remote")
+    assert info["enabled"] and info["status"].startswith("Listening") and "address" in info
+    assert info["address"] is None or info["qr"].startswith("data:image/svg+xml"), info
+    from emote_spawner.server import lan_ip
+    assert lan_ip() is None or lan_ip().count(".") == 3
+    assert status("PATCH", "/api/settings", body=b'{"remote_token": "mine"}', headers={"Content-Type": "application/json"}) == 400
+    call("POST", "/api/settings/remote-token")  # unpair: the old cookie stops working
+    assert remote("GET", "/api/emotes", cookie=key)[0] == 401 and remote("GET", f"/pair?key={key}")[0] == 403
+    patch_settings({"remote_enabled": False})
+    assert remote_closed() and call("GET", "/api/info")["remote"] == "off"
+    # Busy port: reported, and the main server keeps working
+    blocker = socket.socket()
+    blocker.bind(("127.0.0.1", 8798))
+    blocker.listen(1)
+    patch_settings({"remote_enabled": True})
+    assert wait_for(lambda: call("GET", "/api/info")["remote"].startswith("Can't listen")), call("GET", "/api/info")
+    assert call("GET", "/health", deck=False)["status"] == "ok"
+    blocker.close()
+    patch_settings({"remote_enabled": False})
 
     # Remove sound, then emote (cleans settings)
     call("DELETE", "/api/emotes/kappa.png/sound")

@@ -12,6 +12,7 @@ dependencies = [
     "pywebview>=5.4",
     "pillow>=11.0.0",
     "certifi",
+    "segno",
 ]
 
 [tool.setuptools.packages.find]
