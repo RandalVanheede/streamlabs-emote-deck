@@ -166,6 +166,7 @@ select.field { cursor: pointer; }
     <button class="ghost" id="copy">Copy</button>
     <button class="ghost" id="random">Fire random</button>
     <button class="ghost" id="open-settings">Settings</button>
+    <button class="fire" id="update" hidden style="width: auto; padding: 0 16px; height: 34px"></button>
   </div>
 </header>
 
@@ -317,6 +318,7 @@ select.field { cursor: pointer; }
       <div class="row"><button type="button" class="ghost" id="new-token">Make new links</button>
         <p>Old links stop working right away.</p></div>
     </section>
+    <p id="app-version"></p>
     <div class="dialog-actions"><button class="fire" style="width: auto; padding: 0 28px; height: 46px">Done</button></div>
   </form>
 </dialog>
@@ -610,6 +612,14 @@ $("set-size").onchange = () => saveSetting({ size: Number($("set-size").value) }
 $("set-position").onchange = () => saveSetting({ position: $("set-position").value });
 $("set-duration").onchange = () => saveSetting({ duration: Number($("set-duration").value) });
 $("set-channel").onchange = () => saveSetting({ channel: $("set-channel").value.trim().replace(/^#/, "").toLowerCase() });
+$("update").onclick = async () => {
+  const button = $("update"), label = button.textContent;
+  if (!confirm(`${label}? Emote Deck downloads it, closes and starts again.`)) return;
+  button.disabled = true;
+  button.textContent = "Downloading update…";
+  try { await api("POST", "/update"); button.textContent = "Restarting…"; }
+  catch (err) { alert(err.message); button.disabled = false; button.textContent = label; }
+};
 $("set-list-minutes").onchange = () => saveSetting({ emote_list_minutes: Number($("set-list-minutes").value) });
 $("twitch-connect").onclick = async () => {
   try {
@@ -639,6 +649,11 @@ async function pollOverlay() {
     $("overlay-url").value = info.overlay_url;
     $("led").classList.toggle("on", info.overlays > 0);
     $("status-text").textContent = info.overlays ? "Overlay connected" : "No overlay open";
+    $("app-version").textContent = `Emote Deck version ${info.version}`;
+    if (!$("update").disabled) {
+      $("update").hidden = !info.update;
+      $("update").textContent = `Update to ${info.update}`;
+    }
     $("hotkey-status").textContent = info.hotkeys;
     $("remote-status").textContent = info.remote === "off" ? "" : info.remote;
     $("chat-status").textContent = info.chat === "off" ? "Chat commands are off." : `Chat: ${info.chat}`;

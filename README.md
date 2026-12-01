@@ -62,6 +62,14 @@ GitHub builds the Windows exe for you (`.github/workflows/build.yml`): every pus
 builds `EmoteDeck.exe`; download it from the run's **Artifacts** under the repo's **Actions** tab. Push a tag such as
 `v1.0.0` to also publish it as a release. To build by hand instead:
 
+**Releases and auto-update.** To release, push a tag: `git tag v0.2.0 && git push origin v0.2.0` (always
+`vMAJOR.MINOR.PATCH`, higher than the last one). The build bakes that version into the exe and publishes it as the
+latest release. The packaged Windows app checks the latest release at startup; when it is newer, an **Update to …**
+button appears in the top bar. It downloads the exe, checks it against the SHA-256 GitHub lists for the file, swaps it
+for the running one (the old one is kept as `EmoteDeck.exe.old` until the next start) and restarts. Builds from
+source and from `main` (version "dev") never update themselves.
+
+
 Build on the OS you target (PyInstaller does not cross-compile). `pip install pyinstaller` first.
 
 Windows (single `EmoteDeck.exe`):

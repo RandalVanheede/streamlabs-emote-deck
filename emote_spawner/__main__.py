@@ -1,5 +1,6 @@
 """Entry point: starts the HTTP server and opens the deck in a native app window."""
 
+import os
 import subprocess
 import sys
 import traceback
@@ -35,14 +36,17 @@ def run():
 
     from emote_spawner.config import get_config
     from emote_spawner.server import HTTPServerManager
+    from emote_spawner.services import updater
     from emote_spawner.services.hotkeys import start_hotkeys
 
     cfg = get_config()
+    if cfg.can_update:
+        updater.cleanup(Path(sys.executable))
     server = HTTPServerManager(cfg)
     window = dict(title="Emote Deck", width=1180, height=800, min_size=(640, 520), background_color="#1E1B2E")
     started = server.start()
     if started:
-        webview.create_window(url=f"{server.base_url}/", **window)
+        server.quit = webview.create_window(url=f"{server.base_url}/", **window).destroy
     else:
         webview.create_window(html=(
             "<body style='background:#1E1B2E;color:#ECE8F7;font:16px system-ui;padding:32px'>"
@@ -56,6 +60,9 @@ def run():
 
     webview.start(after_start)
     server.stop()
+    if server.restart_into:  # updated: start the new exe now that the ports are free
+        # a fresh onefile instance, not a child of this one (it would reuse our soon-deleted temp folder)
+        subprocess.Popen([str(server.restart_into)], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
 
 
 def main():

@@ -5,6 +5,7 @@ import json
 import random
 import secrets
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -19,6 +20,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from emote_spawner import __version__
+from emote_spawner.services import updater
 from emote_spawner.services.chat import TWITCH_IRC, run_chat
 from emote_spawner.services.library import (
     ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, MAX_FILE_SIZE_MB, Library, LibraryError,
@@ -196,6 +199,9 @@ class HTTPServerManager:
         self._login_task: asyncio.Task | None = None
         self._outbox: asyncio.Queue = asyncio.Queue(5)  # bounded: a long disconnect must not pile up auto-posts
         self._last_list = time.monotonic()  # the first auto-post waits one interval after start
+        self.update: dict | None = None  # newer release found on GitHub: {"version", "url", "sha256"}
+        self.restart_into: Path | None = None  # set after an update: the app starts this exe once it has shut down
+        self.quit = lambda: None  # closes the app window; set by __main__
         self._last_spawn = {"*": 0.0}  # monotonic time of the last spawn, overall ("*") and per emote
         self._boot_id = str(time.time_ns())  # overlays reload when this changes, i.e. the app restarted
         self._server = uvicorn.Server(uvicorn.Config(
@@ -214,6 +220,8 @@ class HTTPServerManager:
             self._restart_chat()
             await self._restart_remote()
             auto_list = asyncio.create_task(self._auto_post_list())
+            if getattr(self.config, "can_update", False) and __version__ != "dev":
+                asyncio.create_task(self._check_update())
             yield
             auto_list.cancel()
             for task in (self._chat_task, self._login_task):
@@ -311,7 +319,8 @@ class HTTPServerManager:
         async def info():
             return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS,
                     "chat": self.chat_status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
-                    "hotkeys": self.hotkey_status, "remote": self.remote_status}
+                    "hotkeys": self.hotkey_status, "remote": self.remote_status,
+                    "version": __version__, "update": self.update and self.update["version"]}
 
         @api.post("/spawn/{filename}")
         async def spawn(filename: str):
@@ -354,6 +363,19 @@ class HTTPServerManager:
             self.twitch.logout()
             self.twitch.status = ""
             self._restart_chat()
+            return {"ok": True}
+
+        @api.post("/update")
+        async def install_update():
+            if not self.update:
+                raise HTTPException(status_code=409, detail="No update available.")
+            exe = Path(sys.executable)
+            try:
+                await asyncio.to_thread(updater.install, exe, self.update["url"], self.update["sha256"])
+            except (OSError, ValueError) as e:
+                raise HTTPException(status_code=502, detail=f"Update failed: {e}")
+            self.restart_into = exe
+            self._loop.call_later(0.5, self.quit)  # let this answer reach the window first
             return {"ok": True}
 
         @api.post("/chat/emote-list")
@@ -544,6 +566,14 @@ class HTTPServerManager:
             irc = getattr(self.config, "irc", TWITCH_IRC)
             self._chat_task = asyncio.create_task(
                 run_chat(channel, self._on_chat, set_status, irc, self.twitch.credentials, self._outbox))
+
+    async def _check_update(self):
+        try:
+            release = await asyncio.to_thread(updater.latest_release, self.config.update_repo)
+        except (OSError, ValueError, KeyError):  # offline or no releases yet: just no update button
+            return
+        if release and updater.newer(release["version"], __version__):
+            self.update = release
 
     async def _finish_login(self, device: dict):
         self.twitch.status = f"Enter code {device['user_code']} on twitch.tv/activate"

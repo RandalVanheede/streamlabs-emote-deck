@@ -1,6 +1,8 @@
 """Self-check: run with `python -m tests.test_app` (no extra deps)."""
 
+import hashlib
 import http.client
+import http.server
 import io
 import json
 import socket
@@ -51,7 +53,6 @@ def fake_twitch_chat():
 
 def fake_twitch_oauth():
     """Twitch's device-code login: /token answers "pending" once, then a token; refresh works only for "r1"."""
-    import http.server
     polls = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -388,6 +389,48 @@ def main():
     assert not (lib / "kappa.png.mp3").exists()
     call("DELETE", "/api/emotes/kappa.png")
     assert call("GET", "/api/emotes") == [] and "kappa.png" not in server.library._meta()
+
+    # Self-update: newest GitHub release, only with a checksum; the download is verified before the exe is swapped
+    from emote_spawner.services import updater
+    assert updater.newer("v1.10.0", "1.9.2") and updater.newer("0.1.0", "dev") and not updater.newer("1.0.0", "1.0.0")
+    payload = b"MZ new exe"
+    release = {"tag_name": "v9.0.0", "assets": [{"name": "notes.txt"}, {"name": "EmoteDeck.exe", "digest": "",
+               "browser_download_url": ""}]}
+
+    class Releases(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(release).encode() if self.path.endswith("/latest") else payload)
+
+    gh = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Releases)
+    threading.Thread(target=gh.serve_forever, daemon=True).start()
+    gh_url = f"http://127.0.0.1:{gh.server_port}"
+    assert updater.latest_release("me/app", gh_url, gh_url) is None  # no checksum: never offered
+    release["assets"][1].update(digest="sha256:" + hashlib.sha256(payload).hexdigest(), browser_download_url=gh_url + "/evil/dl")
+    assert updater.latest_release("me/app", gh_url, gh_url) is None  # file outside this repo's releases: never offered
+    dl = gh_url + "/me/app/releases/download/v9.0.0/EmoteDeck.exe"
+    release["assets"][1]["browser_download_url"] = dl
+    found = updater.latest_release("me/app", gh_url, gh_url)
+    assert found == {"version": "9.0.0", "url": dl, "sha256": hashlib.sha256(payload).hexdigest()}, found
+    exe = lib / "EmoteDeck.exe"
+    exe.write_bytes(b"MZ old exe")
+    try:
+        updater.install(exe, found["url"], "0" * 64)
+        raise AssertionError("a damaged download must not be installed")
+    except ValueError:
+        assert exe.read_bytes() == b"MZ old exe" and not (lib / "EmoteDeck.exe.new").exists()
+    updater.install(exe, found["url"], found["sha256"])
+    assert exe.read_bytes() == payload and (lib / "EmoteDeck.exe.old").read_bytes() == b"MZ old exe"
+    updater.cleanup(exe)
+    assert not (lib / "EmoteDeck.exe.old").exists() and exe.exists()
+    exe.unlink()
+    gh.shutdown()
+    assert call("GET", "/api/info")["version"] == "dev" and call("GET", "/api/info")["update"] is None
+    assert status("POST", "/api/update") == 409
 
     # Startup crashes of the windowed app are kept in a log file (and shown in a dialog) instead of vanishing
     import emote_spawner.__main__ as entry
