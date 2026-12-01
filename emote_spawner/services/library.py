@@ -30,6 +30,7 @@ SETTINGS = {
     "cooldown_emote": (5, _number(0, 600), "Cooldown must be 0 to 600 seconds"),
     "channel": ("", lambda v: isinstance(v, str) and (v == "" or re.fullmatch(r"\w{3,25}", v) is not None),
                 "Twitch channel names are 3 to 25 letters, digits or underscores"),
+    "emote_list_minutes": (0, lambda v: v in (0, 5, 10, 15, 30, 60), "Auto-post must be off, 5, 10, 15, 30 or 60 minutes"),
     "remote_enabled": (False, lambda v: isinstance(v, bool), "Phone remote must be on or off"),
     "order": ([], lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v), "Order must be a list of file names"),
 }
@@ -45,9 +46,12 @@ class LibraryError(Exception):
 
 
 def _write_json(path: Path, data):
-    """Write via a temp file so a crash mid-write can't leave a truncated file (and e.g. a lost spawn token)."""
+    """Write via a temp file so a crash mid-write can't leave a truncated file (and e.g. a lost spawn token).
+    Owner-only: settings.json and twitch.json hold tokens."""
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2))
+    tmp.unlink(missing_ok=True)  # O_CREAT keeps an existing file's mode
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(json.dumps(data, indent=2))
     os.replace(tmp, path)
 
 

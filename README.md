@@ -22,6 +22,11 @@ python -m emote_spawner
    your own pad presses and hotkeys always fire.
 5. Twitch chat: set your channel in **Settings → Twitch chat**. Viewers fire an emote by typing its command
    (shown per pad, default its name), e.g. `!angry`, or `!random`. Chat is read anonymously; no login needed.
+   To post the list of commands in chat, click **Connect Twitch** and approve the code on twitch.tv. The app then
+   answers `!emotes` (at most once a minute), has a **Post list now** button, and can auto-post every 5–60 minutes.
+   Tokens are kept in `twitch.json` in the library folder; **Disconnect** deletes them.
+   Builds need a Twitch client ID: register an app on dev.twitch.tv (client type **Public**, any HTTPS OAuth redirect URL,
+   e.g. `https://localhost`: the device-code login never uses it). The built-in ID is in `emote_spawner/config.py`; `EMOTE_DECK_TWITCH_CLIENT_ID` overrides it.
 6. Hotkeys: **Ctrl+Shift+1 … Ctrl+Shift+0** fire pads 1–10 (the small number on each pad), also while a game has
    focus. On macOS this needs **System Settings → Privacy & Security → Accessibility** for EmoteDeck (or your
    terminal when running from source); restart the app after allowing it. Linux: only while the app has focus.

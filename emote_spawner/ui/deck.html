@@ -243,6 +243,22 @@ select.field { cursor: pointer; }
         <input id="set-channel" class="field" placeholder="your channel name" autocomplete="off" spellcheck="false">
       </div>
       <p id="chat-status" role="status"></p>
+      <p>Connect your Twitch account so the app can post the list of commands in chat: when a viewer types
+        <b>!emotes</b>, when you click <b>Post list now</b>, or every few minutes.</p>
+      <div class="row">
+        <button type="button" class="ghost" id="twitch-connect">Connect Twitch</button>
+        <button type="button" class="ghost" id="twitch-logout" hidden>Disconnect</button>
+        <button type="button" class="ghost" id="post-list" hidden>Post list now</button>
+      </div>
+      <p id="twitch-status" role="status"></p>
+      <p><a id="twitch-link" target="_blank" rel="noopener" hidden>Open twitch.tv/activate to approve</a></p>
+      <div class="row">
+        <label for="set-list-minutes">Auto-post list</label>
+        <select id="set-list-minutes" class="field" style="flex: 0 0 160px">
+          <option value="0">Off</option><option value="5">Every 5 min</option><option value="10">Every 10 min</option>
+          <option value="15">Every 15 min</option><option value="30">Every 30 min</option><option value="60">Every hour</option>
+        </select>
+      </div>
     </section>
     <section aria-labelledby="cd-h">
       <h3 id="cd-h">Cooldowns</h3>
@@ -552,6 +568,7 @@ function renderSettings() {
   $("set-remote").checked = settings.remote_enabled;
   $("set-channel").value = settings.channel;
   $("set-cd-global").value = settings.cooldown_global;
+  $("set-list-minutes").value = settings.emote_list_minutes;
   $("set-cd-emote").value = settings.cooldown_emote;
   const base = location.origin + "/spawn/";
   $("link-random").value = `${base}random?token=${settings.token}`;
@@ -593,6 +610,20 @@ $("set-size").onchange = () => saveSetting({ size: Number($("set-size").value) }
 $("set-position").onchange = () => saveSetting({ position: $("set-position").value });
 $("set-duration").onchange = () => saveSetting({ duration: Number($("set-duration").value) });
 $("set-channel").onchange = () => saveSetting({ channel: $("set-channel").value.trim().replace(/^#/, "").toLowerCase() });
+$("set-list-minutes").onchange = () => saveSetting({ emote_list_minutes: Number($("set-list-minutes").value) });
+$("twitch-connect").onclick = async () => {
+  try {
+    const r = await api("POST", "/twitch/login");
+    $("twitch-link").href = r.url;  // a real link: pywebview opens target=_blank links in the system browser
+    $("twitch-link").hidden = false;
+  } catch (err) { alert(err.message); }
+  pollOverlay();
+};
+$("twitch-logout").onclick = async () => { await api("POST", "/twitch/logout"); pollOverlay(); };
+$("post-list").onclick = async () => {
+  try { await api("POST", "/chat/emote-list"); hint("Emote list sent to chat"); }
+  catch (err) { alert(err.message); }
+};
 $("set-cd-global").onchange = () => saveSetting({ cooldown_global: Number($("set-cd-global").value) });
 $("set-cd-emote").onchange = () => saveSetting({ cooldown_emote: Number($("set-cd-emote").value) });
 async function saveSetting(changes) {
@@ -611,6 +642,11 @@ async function pollOverlay() {
     $("hotkey-status").textContent = info.hotkeys;
     $("remote-status").textContent = info.remote === "off" ? "" : info.remote;
     $("chat-status").textContent = info.chat === "off" ? "Chat commands are off." : `Chat: ${info.chat}`;
+    const tw = info.twitch;
+    $("twitch-connect").hidden = !!tw.login;
+    if (!tw.status.startsWith("Enter code")) $("twitch-link").hidden = true;
+    $("twitch-logout").hidden = $("post-list").hidden = !tw.login;
+    $("twitch-status").textContent = tw.status || (tw.login ? `Posting as ${tw.login}` : "Not connected: chat is read-only.");
   } catch { $("status-text").textContent = "Server not reachable"; }
 }
 

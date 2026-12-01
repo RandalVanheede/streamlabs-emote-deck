@@ -26,6 +26,8 @@ def get_config():
         port = 8765  # fixed so the OBS Browser Source URL stays valid
         remote_host = "0.0.0.0"  # phone remote: only listens while switched on in Settings
         remote_port = 8766
+        # Public client ID of the app registered on dev.twitch.tv (client type "Public": no secret ships with the app)
+        twitch_client_id = os.getenv("EMOTE_DECK_TWITCH_CLIENT_ID", "6setycqzeuakcl2my6pb4kvz02hxem")
         spawn_prefix = "spawn_"
         max_library_size_mb = 500
 

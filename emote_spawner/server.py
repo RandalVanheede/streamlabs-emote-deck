@@ -23,7 +23,9 @@ from emote_spawner.services.chat import TWITCH_IRC, run_chat
 from emote_spawner.services.library import (
     ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, MAX_FILE_SIZE_MB, Library, LibraryError,
 )
+from emote_spawner.services.twitch import OAUTH, TwitchAccount, TwitchAuthError
 
+LIST_COOLDOWN = 60  # seconds between two "!emotes" answers, so viewers can't make the app spam chat
 DECK_HTML = Path(__file__).parent / "ui" / "deck.html"
 REMOTE_HTML = Path(__file__).parent / "ui" / "remote.html"
 APP_ICON = Path(__file__).parent / "ui" / "icon.png"  # inside the package so --collect-data bundles it
@@ -189,6 +191,11 @@ class HTTPServerManager:
         self._loop: asyncio.AbstractEventLoop | None = None
         self.hotkey_status = "Hotkeys only work while the app window has focus."
         self.chat_status = "off"
+        self.twitch = TwitchAccount(self.library.library_dir / "twitch.json", getattr(config, "twitch_client_id", ""),
+                                    getattr(config, "twitch_oauth", OAUTH))
+        self._login_task: asyncio.Task | None = None
+        self._outbox: asyncio.Queue = asyncio.Queue(5)  # bounded: a long disconnect must not pile up auto-posts
+        self._last_list = time.monotonic()  # the first auto-post waits one interval after start
         self._last_spawn = {"*": 0.0}  # monotonic time of the last spawn, overall ("*") and per emote
         self._boot_id = str(time.time_ns())  # overlays reload when this changes, i.e. the app restarted
         self._server = uvicorn.Server(uvicorn.Config(
@@ -206,9 +213,12 @@ class HTTPServerManager:
             self._loop = asyncio.get_running_loop()
             self._restart_chat()
             await self._restart_remote()
+            auto_list = asyncio.create_task(self._auto_post_list())
             yield
-            if self._chat_task:
-                self._chat_task.cancel()
+            auto_list.cancel()
+            for task in (self._chat_task, self._login_task):
+                if task:
+                    task.cancel()
             await self._stop_remote()
 
         app = FastAPI(title="StreamLabs Emote Spawner", lifespan=lifespan)
@@ -300,7 +310,8 @@ class HTTPServerManager:
         @api.get("/info")
         async def info():
             return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS,
-                    "chat": self.chat_status, "hotkeys": self.hotkey_status, "remote": self.remote_status}
+                    "chat": self.chat_status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
+                    "hotkeys": self.hotkey_status, "remote": self.remote_status}
 
         @api.post("/spawn/{filename}")
         async def spawn(filename: str):
@@ -323,6 +334,33 @@ class HTTPServerManager:
         @api.post("/settings/token")
         async def new_token():
             return {"token": self.library.regenerate_token()}
+
+        @api.post("/twitch/login")
+        async def twitch_login():
+            try:
+                device = await self.twitch.start_login()
+            except (TwitchAuthError, OSError) as e:
+                raise HTTPException(status_code=502, detail=f"Can't reach Twitch: {e}")
+            if self._login_task:
+                self._login_task.cancel()
+            self._login_task = asyncio.create_task(self._finish_login(device))
+            url = device["verification_uri"]
+            return {"code": device["user_code"], "url": url if url.startswith("https://www.twitch.tv/") else "https://www.twitch.tv/activate"}
+
+        @api.post("/twitch/logout")
+        async def twitch_logout():
+            if self._login_task:
+                self._login_task.cancel()
+            self.twitch.logout()
+            self.twitch.status = ""
+            self._restart_chat()
+            return {"ok": True}
+
+        @api.post("/chat/emote-list")
+        async def post_list():
+            if not self.post_emote_list():
+                raise HTTPException(status_code=409, detail="Connect your Twitch account and set your channel first.")
+            return {"ok": True}
 
         @api.get("/remote")
         async def remote_info():
@@ -504,7 +542,49 @@ class HTTPServerManager:
             def set_status(status):
                 self.chat_status = status
             irc = getattr(self.config, "irc", TWITCH_IRC)
-            self._chat_task = asyncio.create_task(run_chat(channel, self._on_chat, set_status, irc))
+            self._chat_task = asyncio.create_task(
+                run_chat(channel, self._on_chat, set_status, irc, self.twitch.credentials, self._outbox))
+
+    async def _finish_login(self, device: dict):
+        self.twitch.status = f"Enter code {device['user_code']} on twitch.tv/activate"
+        try:
+            await self.twitch.finish_login(device)
+        except (TwitchAuthError, OSError) as e:
+            self.twitch.status = str(e)
+            return
+        self.twitch.status = ""
+        self._restart_chat()  # reconnect logged in, so the app can post
+
+    def emote_list(self) -> list[str]:
+        """Chat messages listing every command, split at Twitch's 500-character limit."""
+        commands = dict.fromkeys(f"!{e['command']}" for e in self.library.list_images())
+        messages, line = [], "Emotes:"
+        for command in [*commands, "!random"]:
+            if len(line) + 1 + len(command) > 500:
+                messages.append(line)
+                line = command
+            else:
+                line += " " + command
+        return messages + [line]
+
+    def post_emote_list(self) -> bool:
+        """Queue the emote list for chat. False when the app can't post (no Twitch login or no channel)."""
+        if not (self._chat_task and self.twitch.login):
+            return False
+        self._last_list = time.monotonic()
+        for message in self.emote_list():
+            try:
+                self._outbox.put_nowait(message)
+            except asyncio.QueueFull:
+                break
+        return True
+
+    async def _auto_post_list(self):
+        while True:
+            await asyncio.sleep(60)  # minute resolution is enough, and a changed setting applies without a restart
+            minutes = self.library.app_settings()["emote_list_minutes"]
+            if minutes and time.monotonic() - self._last_list >= minutes * 60:
+                self.post_emote_list()
 
     def _on_chat(self, text: str):
         """Fire the emote whose command a viewer typed, e.g. "!angry" or "!random", respecting cooldowns."""
@@ -519,8 +599,11 @@ class HTTPServerManager:
                 self._broadcast(random.choice(ready))
             return
         match = next((e["filename"] for e in emotes if e["command"] == command), None)
-        if match and self._ready(match):
-            self._broadcast(match)
+        if match:
+            if self._ready(match):
+                self._broadcast(match)
+        elif command == "emotes" and time.monotonic() - self._last_list >= LIST_COOLDOWN:
+            self.post_emote_list()
 
     def _ready(self, filename: str) -> bool:
         """Cooldown check for chat and bot triggers (the streamer's own presses are never blocked)."""

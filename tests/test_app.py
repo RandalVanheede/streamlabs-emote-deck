@@ -49,14 +49,74 @@ def fake_twitch_chat():
     return srv.getsockname()[1], received
 
 
+def fake_twitch_oauth():
+    """Twitch's device-code login: /token answers "pending" once, then a token; refresh works only for "r1"."""
+    import http.server
+    polls = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def reply(self, code, body):
+            self.send_response(code)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def do_GET(self):  # /validate
+            ok = self.headers.get("Authorization") == "OAuth tok1"
+            self.reply(200 if ok else 401, {"login": "streamer"} if ok else {"message": "invalid access token"})
+
+        def do_POST(self):
+            form = dict(x.split("=", 1) for x in self.rfile.read(int(self.headers["Content-Length"])).decode().split("&"))
+            if self.path == "/device":
+                self.reply(200, {"device_code": "dev", "user_code": "ABCD1234", "interval": 0, "expires_in": 30,
+                                 "verification_uri": "https://www.twitch.tv/activate?device-code=ABCD1234"})
+            elif form.get("grant_type") == "refresh_token":
+                ok = form["refresh_token"] == "r1"
+                self.reply(200 if ok else 400, {"access_token": "tok2", "refresh_token": "r2", "expires_in": 14000}
+                           if ok else {"message": "Invalid refresh token"})
+            else:
+                polls.append(form)
+                pending = len(polls) == 1
+                self.reply(400 if pending else 200, {"message": "authorization_pending"} if pending else
+                           {"access_token": "tok1", "refresh_token": "r1", "expires_in": 14000})
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{srv.server_port}", polls
+
+
+def fake_logged_in_chat():
+    """IRC server for a logged-in connection: a viewer types !emotes, then we wait for the app's posts."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    received = []
+
+    def run():
+        conn, _ = srv.accept()
+        f = conn.makefile("rwb")
+        for line in f:
+            received.append(line.decode().strip())
+            if line.startswith(b"JOIN"):
+                f.write(b":v!v@v.tmi.twitch.tv PRIVMSG #testchan :!emotes\r\n")
+                f.flush()
+
+    threading.Thread(target=run, daemon=True).start()
+    return srv.getsockname()[1], received
+
+
 def main():
     lib = Path(tempfile.mkdtemp())
     irc_port, irc_received = fake_twitch_chat()
+    oauth_url, oauth_polls = fake_twitch_oauth()
 
     class Cfg:
         library_dir, host, port = lib, "127.0.0.1", 8799
         remote_host, remote_port = "127.0.0.1", 8798
         irc = ("127.0.0.1", irc_port, False)
+        twitch_client_id, twitch_oauth = "cid", oauth_url
 
     server = HTTPServerManager(Cfg)
     assert server.start(), "server did not start"
@@ -171,6 +231,48 @@ def main():
     assert server._last_spawn["kappa.png"] > before, "chat command did not fire the emote"
     patch_settings({"channel": ""})
     assert call("GET", "/api/info")["chat"] == "off"
+
+    # Twitch login (device code) lets the app post the emote list: on !emotes, on the button, and every N minutes
+    assert status("POST", "/api/chat/emote-list") == 409  # not logged in: chat is read-only
+    assert call("GET", "/api/info")["twitch"]["login"] is None
+    login = call("POST", "/api/twitch/login")
+    assert login["code"] == "ABCD1234" and login["url"].startswith("https://www.twitch.tv/activate"), login
+    for _ in range(50):
+        if call("GET", "/api/info")["twitch"]["login"]:
+            break
+        time.sleep(0.1)
+    assert call("GET", "/api/info")["twitch"] == {"login": "streamer", "status": ""}, oauth_polls
+    assert len(oauth_polls) == 2 and oauth_polls[0]["client_id"] == "cid"  # kept polling while "pending"
+    assert status("GET", "/static/twitch.json", deck=False) == 404  # tokens are never served
+    import os
+    assert os.name == "nt" or all((lib / f).stat().st_mode & 0o077 == 0 for f in ("twitch.json", "settings.json"))  # owner-only
+    auth_port, auth_received = fake_logged_in_chat()
+    Cfg.irc = ("127.0.0.1", auth_port, False)
+    server._last_list = 0  # skip the !emotes cooldown that starts with the app
+    patch_settings({"channel": "testchan"})
+    call("POST", "/api/chat/emote-list")
+    posts = lambda: [r for r in auth_received if r.startswith("PRIVMSG")]
+    for _ in range(50):
+        if len(posts()) == 2:
+            break
+        time.sleep(0.1)
+    assert auth_received[:3] == ["PASS oauth:tok1", "NICK streamer", "JOIN #testchan"], auth_received
+    assert posts() == ["PRIVMSG #testchan :Emotes: !kappa !random"] * 2, auth_received
+    assert call("GET", "/api/info")["chat"] == "connected as streamer"
+    assert status("PATCH", "/api/settings", body=b'{"emote_list_minutes": 7}', headers={"Content-Type": "application/json"}) == 400
+    assert patch_settings({"emote_list_minutes": 10})["emote_list_minutes"] == 10
+    real_list = server.library.list_images
+    server.library.list_images = lambda: [{"command": f"emote{i:03}"} for i in range(120)]
+    long = server.emote_list()  # long lists are split at Twitch's 500-character limit, nothing lost
+    server.library.list_images = real_list
+    assert len(long) > 1 and all(len(m) <= 500 for m in long) and " ".join(long).count("!emote") == 120, long
+    import asyncio
+    assert asyncio.run(server.twitch.credentials(rejected=True)) == ("streamer", "tok2")  # refreshed
+    assert asyncio.run(server.twitch.credentials(rejected=True)) is None  # refresh token "r2" refused: logged out
+    assert not (lib / "twitch.json").exists() and "expired" in server.twitch.status
+    call("POST", "/api/twitch/logout")
+    patch_settings({"channel": "", "emote_list_minutes": 0})
+    assert call("GET", "/api/info")["twitch"] == {"login": None, "status": ""}
 
     for bad in ("/spawn/nope.png", "/spawn/..%2Fsecret.png", "/spawn/kappa.png.mp3"):
         assert status("GET", f"{bad}?token={token}", deck=False) == 404, bad
