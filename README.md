@@ -58,6 +58,10 @@ python -m tests.test_app
 ```
 
 ## Package the app
+GitHub builds the Windows exe for you (`.github/workflows/build.yml`): every push to `main` runs the self-check and
+builds `EmoteDeck.exe`; download it from the run's **Artifacts** under the repo's **Actions** tab. Push a tag such as
+`v1.0.0` to also publish it as a release. To build by hand instead:
+
 Build on the OS you target (PyInstaller does not cross-compile). `pip install pyinstaller` first.
 
 Windows (single `EmoteDeck.exe`):

@@ -1,0 +1,37 @@
+# Builds EmoteDeck.exe on GitHub's Windows runners (PyInstaller does not cross-compile).
+# Every push to main and every manual run: download it from the run's "Artifacts".
+# A pushed tag like v1.2.0: also published as a GitHub release with the exe attached.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # only used to create the release on tags
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false  # pip/PyInstaller run third-party code; only the release step gets the token
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt pyinstaller==6.22.3
+      - run: python -m tests.test_app
+      - run: pyinstaller --onefile --windowed --name EmoteDeck --icon assets/icon.ico --paths . --add-data "emote_spawner/ui:emote_spawner/ui" emote_spawner/__main__.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EmoteDeck-windows
+          path: dist/EmoteDeck.exe
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: gh release create "$env:TAG" dist/EmoteDeck.exe --title "$env:TAG" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
