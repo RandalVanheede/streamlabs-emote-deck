@@ -26,6 +26,7 @@ from emote_spawner.services.chat import TWITCH_IRC, run_chat
 from emote_spawner.services.library import (
     ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, MAX_FILE_SIZE_MB, Library, LibraryError,
 )
+from emote_spawner.services.streamlabs import Streamlabs
 from emote_spawner.services.twitch import OAUTH, TwitchAccount, TwitchAuthError
 
 LIST_COOLDOWN = 60  # seconds between two "!emotes" answers, so viewers can't make the app spam chat
@@ -188,6 +189,8 @@ class HTTPServerManager:
         self.port = config.port
         self._clients: set[asyncio.Queue] = set()
         self._chat_task: asyncio.Task | None = None
+        self.streamlabs = Streamlabs()
+        self._streamlabs_task: asyncio.Task | None = None
         self._remote_server: uvicorn.Server | None = None
         self._remote_task: asyncio.Task | None = None
         self._remote_lock = asyncio.Lock()  # two quick on/off toggles must not interleave
@@ -218,13 +221,14 @@ class HTTPServerManager:
         async def lifespan(app):
             self._loop = asyncio.get_running_loop()
             self._restart_chat()
+            self._restart_streamlabs()
             await self._restart_remote()
             auto_list = asyncio.create_task(self._auto_post_list())
             if getattr(self.config, "can_update", False) and __version__ != "dev":
                 asyncio.create_task(self._check_update())
             yield
             auto_list.cancel()
-            for task in (self._chat_task, self._login_task):
+            for task in (self._chat_task, self._login_task, self._streamlabs_task):
                 if task:
                     task.cancel()
             await self._stop_remote()
@@ -318,7 +322,7 @@ class HTTPServerManager:
         @api.get("/info")
         async def info():
             return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS,
-                    "chat": self.chat_status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
+                    "chat": self.chat_status, "streamlabs": self.streamlabs.status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
                     "hotkeys": self.hotkey_status, "remote": self.remote_status,
                     "version": __version__, "update": self.update and self.update["version"]}
 
@@ -336,6 +340,8 @@ class HTTPServerManager:
             result = self.library.update_app_settings(changes)
             if result["channel"] != old["channel"]:  # restarting drops live connections, so only when it changed
                 self._restart_chat()
+            if result["streamlabs_token"] != old["streamlabs_token"]:
+                self._restart_streamlabs()
             if result["remote_enabled"] != old["remote_enabled"]:
                 await self._restart_remote()
             return result
@@ -383,6 +389,14 @@ class HTTPServerManager:
             if not self.post_emote_list():
                 raise HTTPException(status_code=409, detail="Connect your Twitch account and set your channel first.")
             return {"ok": True}
+
+        @api.get("/scenes")
+        async def scenes():
+            return self.scene_state()
+
+        @api.post("/scenes/{scene_id}")
+        async def switch_scene(scene_id: str):
+            return await self.switch_scene(scene_id)
 
         @api.get("/remote")
         async def remote_info():
@@ -518,6 +532,16 @@ class HTTPServerManager:
                 raise HTTPException(status_code=403, detail="Forbidden")
             return {"overlays": self._broadcast(self._emote_path(filename).name)["overlays"]}  # the streamer's own device: no cooldown
 
+        @app.get("/api/scenes", dependencies=[Depends(paired)])
+        async def scenes():
+            return self.scene_state()
+
+        @app.post("/api/scenes/{scene_id}", dependencies=[Depends(paired)])
+        async def switch_scene(scene_id: str, request: Request):
+            if request.headers.get("x-remote") != "1":
+                raise HTTPException(status_code=403, detail="Forbidden")
+            return await self.switch_scene(scene_id)
+
         @app.get("/img/{filename}", dependencies=[Depends(paired)])
         async def image(filename: str):
             return FileResponse(self._emote_path(filename), headers={"Cache-Control": "no-cache"})
@@ -566,6 +590,27 @@ class HTTPServerManager:
             irc = getattr(self.config, "irc", TWITCH_IRC)
             self._chat_task = asyncio.create_task(
                 run_chat(channel, self._on_chat, set_status, irc, self.twitch.credentials, self._outbox))
+
+    def _restart_streamlabs(self):
+        """(Re)connect to Streamlabs Desktop from the token setting. Runs on the server loop."""
+        if self._streamlabs_task:
+            self._streamlabs_task.cancel()
+            self._streamlabs_task = None
+        self.streamlabs = Streamlabs()
+        token = self.library.app_settings()["streamlabs_token"]
+        if token:
+            self._streamlabs_task = asyncio.create_task(self.streamlabs.run(self.config.streamlabs_url, token))
+
+    def scene_state(self) -> dict:
+        sl = self.streamlabs
+        return {"status": sl.status, "scenes": sl.scenes, "active": sl.active}
+
+    async def switch_scene(self, scene_id: str) -> dict:
+        try:
+            await self.streamlabs.switch(scene_id)
+        except Exception as e:  # StreamlabsError, or the connection died / timed out under us
+            raise HTTPException(status_code=409, detail=str(e) or "Streamlabs Desktop did not answer.")
+        return self.scene_state()
 
     async def _check_update(self):
         try:

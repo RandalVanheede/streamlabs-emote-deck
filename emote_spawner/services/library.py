@@ -32,6 +32,8 @@ SETTINGS = {
                 "Twitch channel names are 3 to 25 letters, digits or underscores"),
     "emote_list_minutes": (0, lambda v: v in (0, 5, 10, 15, 30, 60), "Auto-post must be off, 5, 10, 15, 30 or 60 minutes"),
     "remote_enabled": (False, lambda v: isinstance(v, bool), "Phone remote must be on or off"),
+    "streamlabs_token": ("", lambda v: isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.\-]{0,200}", v) is not None,
+                         "The Streamlabs token has only letters, digits, . - and _ (at most 200)"),
     "order": ([], lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v), "Order must be a list of file names"),
 }
 COMMAND_RE = re.compile(r"[a-z0-9_]{1,25}")

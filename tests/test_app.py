@@ -1,5 +1,6 @@
 """Self-check: run with `python -m tests.test_app` (no extra deps)."""
 
+import asyncio
 import hashlib
 import http.client
 import http.server
@@ -13,6 +14,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import websockets
+import websockets.asyncio.server
 from PIL import Image
 
 from emote_spawner.server import HTTPServerManager
@@ -108,16 +111,61 @@ def fake_logged_in_chat():
     return srv.getsockname()[1], received
 
 
+def fake_streamlabs():
+    """Streamlabs Desktop's API: auth first (the token is "good"), two scenes, events pushed by the test."""
+    received, sockets, ready = [], [], threading.Event()
+    loop, state = asyncio.new_event_loop(), {"active": "s1"}
+
+    async def handler(ws):
+        sockets.append(ws)
+        try:
+            async for raw in ws:
+                msg = json.loads(raw)
+                received.append(msg)
+                args = msg["params"]["args"]
+                if msg["method"] == "auth":
+                    reply = {"result": True} if args == ["good"] else {"error": {"code": -1, "message": "bad token"}}
+                elif msg["method"] == "getScenes":
+                    reply = {"result": [{"id": "s1", "name": "Intro", "nodes": []}, {"id": "s2", "name": "Game", "nodes": []}]}
+                elif msg["method"] == "activeSceneId":
+                    reply = {"result": state["active"]}
+                elif msg["method"] == "makeSceneActive":
+                    state["active"] = args[0]
+                    reply = {"result": True}
+                else:
+                    reply = {"result": {"_type": "SUBSCRIPTION", "resourceId": msg["method"]}}
+                await ws.send(json.dumps({"jsonrpc": "2.0", "id": msg["id"], **reply}))
+        except websockets.ConnectionClosed:  # the app drops the connection when the token changes
+            pass
+
+    async def serve():
+        async with websockets.asyncio.server.serve(handler, "127.0.0.1", 0) as srv:
+            state["port"] = srv.sockets[0].getsockname()[1]
+            ready.set()
+            await asyncio.Future()
+
+    threading.Thread(target=loop.run_until_complete, args=(serve(),), daemon=True).start()
+    ready.wait(5)
+
+    def push(data):  # an event from Streamlabs (no id)
+        event = {"jsonrpc": "2.0", "result": {"_type": "EVENT", "emitter": "STREAM", **data}}
+        asyncio.run_coroutine_threadsafe(sockets[-1].send(json.dumps(event)), loop).result(5)
+
+    return state["port"], received, push
+
+
 def main():
     lib = Path(tempfile.mkdtemp())
     irc_port, irc_received = fake_twitch_chat()
     oauth_url, oauth_polls = fake_twitch_oauth()
+    sl_port, sl_received, sl_push = fake_streamlabs()
 
     class Cfg:
         library_dir, host, port = lib, "127.0.0.1", 8799
         remote_host, remote_port = "127.0.0.1", 8798
         irc = ("127.0.0.1", irc_port, False)
         twitch_client_id, twitch_oauth = "cid", oauth_url
+        streamlabs_url = f"ws://127.0.0.1:{sl_port}"
 
     server = HTTPServerManager(Cfg)
     assert server.start(), "server did not start"
@@ -361,6 +409,33 @@ def main():
     assert server._last_spawn["kappa.png"] > before
     assert remote("POST", "/api/fire/nope.png", headers={"X-Remote": "1"}, cookie=key)[0] == 404
     patch_settings({"cooldown_global": 0, "cooldown_emote": 0})
+    # Streamlabs scenes: a wrong token is reported, the right one lists scenes; switching works from the app and the phone
+    assert call("GET", "/api/scenes") == {"status": "off", "scenes": [], "active": None}
+    assert status("PATCH", "/api/settings", body=b'{"streamlabs_token": "no spaces"}', headers={"Content-Type": "application/json"}) == 400
+    assert status("GET", "/api/scenes", deck=False) == 403 and status("POST", "/api/scenes/s2", deck=False) == 403
+    patch_settings({"streamlabs_token": "bad"})
+    assert wait_for(lambda: call("GET", "/api/info")["streamlabs"].startswith("Wrong token")), call("GET", "/api/info")
+    assert call("GET", "/api/scenes")["scenes"] == []
+    patch_settings({"streamlabs_token": "good"})
+    assert wait_for(lambda: call("GET", "/api/info")["streamlabs"] == "Connected"), call("GET", "/api/info")
+    assert call("GET", "/api/scenes") == {"status": "Connected", "active": "s1",
+                                          "scenes": [{"id": "s1", "name": "Intro"}, {"id": "s2", "name": "Game"}]}
+    assert [m["method"] for m in sl_received[-6:]] == ["auth", "sceneSwitched", "sceneAdded", "sceneRemoved", "getScenes", "activeSceneId"]
+    assert sl_received[-6]["params"] == {"resource": "TcpServerService", "args": ["good"]}
+    assert call("POST", "/api/scenes/s2")["active"] == "s2"
+    assert sl_received[-1]["params"] == {"resource": "ScenesService", "args": ["s2"]} and sl_received[-1]["method"] == "makeSceneActive"
+    assert status("POST", "/api/scenes/nope") == 409
+    sl_push({"resourceId": "ScenesService.sceneSwitched", "data": {"id": "s1", "name": "Intro"}})
+    assert wait_for(lambda: call("GET", "/api/scenes")["active"] == "s1")  # switched inside Streamlabs itself
+    for method, path in (("GET", "/api/scenes"), ("POST", "/api/scenes/s2")):
+        assert remote(method, path, headers={"X-Remote": "1"})[0] == 401, path  # not paired
+    assert json.loads(remote("GET", "/api/scenes", cookie=key)[2])["active"] == "s1"
+    assert remote("POST", "/api/scenes/s2", cookie=key)[0] == 403  # needs the X-Remote header
+    assert remote("POST", "/api/scenes/s2", headers={"X-Remote": "1"}, cookie=key)[0] == 200
+    assert call("GET", "/api/scenes")["active"] == "s2" and remote("POST", "/api/scenes/nope", headers={"X-Remote": "1"}, cookie=key)[0] == 409
+    patch_settings({"streamlabs_token": ""})
+    assert call("GET", "/api/scenes")["status"] == "off" and status("POST", "/api/scenes/s2") == 409
+
     info = call("GET", "/api/remote")
     assert info["enabled"] and info["status"].startswith("Listening") and "address" in info
     assert info["address"] is None or info["qr"].startswith("data:image/svg+xml"), info

@@ -35,12 +35,18 @@ python -m emote_spawner
    The gear on the phone sets the grid size, saved separately for portrait and landscape; if there are more emotes
    than cells, the pads shrink so everything fits without scrolling. Phone taps ignore cooldowns, like your own pads.
    - Phone and PC must be on the same Wi-Fi (not guest Wi-Fi with client isolation, VPN or mobile data).
-   - It is plain HTTP, so only use it on a network you trust. **Unpair all phones** makes the old QR code useless.
+   - It is plain HTTP, so only use it on a network you trust: someone on the same Wi-Fi who catches the pairing link
+     can fire emotes and switch your Streamlabs scenes. **Unpair all phones** makes the old QR code useless.
    - It runs on a separate port (8766) that only exists while the remote is on. It can list the pads, load their
-     images and fire them, nothing else. The first time, Windows/macOS may ask to allow network access (private networks).
+     images, fire them and switch Streamlabs scenes, nothing else. The first time, Windows/macOS may ask to allow network access (private networks).
    - If the PC's address changes (router DHCP), scan the new QR code, or reserve the PC's address in your router.
    - Over plain HTTP, Chrome on Android usually can't install it as a standalone app: "Add to Home screen" gives a
      shortcut that opens in the browser. Use the Fullscreen button in the phone's gear menu.
+8. Streamlabs scenes: in Streamlabs Desktop open **Settings → Remote Control**, click the QR code, choose **Show details**
+   and copy the token. Paste it in **Settings → Streamlabs scenes**. The scenes then show as buttons above the pads, and on the
+   phone remote; tap one to switch. Streamlabs Desktop must be running (the app reconnects by itself when it starts later).
+   The token is kept in `settings.json`, like the spawn token; clear the field to turn it off. The address
+   (`ws://127.0.0.1:59650/api/websocket`) is `streamlabs_url` in `emote_spawner/config.py`.
 
 Each spawn shows for the display time (default 3 s) with a quick (0.15 s) fade in and out, in the centre or at a
 random spot, at the size you pick (**Settings → Overlay**). Emotes without an animation also pop in with a bounce.

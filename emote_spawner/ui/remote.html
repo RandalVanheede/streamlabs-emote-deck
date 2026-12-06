@@ -28,6 +28,14 @@ button { font: inherit; color: inherit; }
 #gear { all: unset; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 12px; cursor: pointer; color: var(--muted); }
 #gear:active { background: var(--raised); }
 
+#scenes { flex: none; display: flex; gap: 8px; padding: 0 10px 8px; overflow-x: auto; }
+#scenes[hidden] { display: none; }
+.scene { all: unset; box-sizing: border-box; flex: none; min-height: 44px; padding: 0 16px; display: flex; align-items: center;
+  border-radius: 12px; background: var(--raised); font-size: 15px; cursor: pointer; white-space: nowrap; }
+.scene:active { background: var(--raised-hi); }
+.scene[aria-pressed="true"] { background: var(--led); color: var(--led-ink); font-weight: 700; }
+.scene:focus-visible { outline: 3px solid var(--led); outline-offset: 2px; }
+
 /* The grid fills the screen: pads never scroll, and a pad's cell never moves (cell = its position in the PC deck) */
 #grid { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 4px 10px 12px;
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
@@ -76,6 +84,7 @@ dialog h2 { margin: 0 0 16px; font-size: 20px; }
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
   </button>
 </div>
+<div id="scenes" role="group" aria-label="Streamlabs scene" hidden></div>
 <div id="grid"></div>
 <div id="empty" hidden>No emotes yet. Add some in Emote Deck on your PC.</div>
 
@@ -179,7 +188,39 @@ async function fire(filename, pad) {
   }
 }
 
+let scenesKey = "";
+async function loadScenes() {
+  try {
+    const res = await fetch("/api/scenes", { cache: "no-store" });
+    if (!res.ok) return;
+    const s = await res.json();
+    const key = JSON.stringify(s);
+    if (key === scenesKey) return;  // redraw only on change, so scrolling and focus survive the polling
+    scenesKey = key;
+    $("scenes").hidden = !s.scenes.length;
+    $("scenes").replaceChildren(...s.scenes.map((x) => {
+      const b = document.createElement("button");
+      b.className = "scene";
+      b.textContent = x.name;
+      b.setAttribute("aria-pressed", String(x.id === s.active));
+      b.onclick = () => switchScene(x.id);
+      return b;
+    }));
+  } catch {}
+}
+async function switchScene(id) {
+  navigator.vibrate?.(15);
+  try {
+    const res = await fetch(`/api/scenes/${encodeURIComponent(id)}`,
+      { method: "POST", headers: { "X-Remote": "1" }, signal: AbortSignal.timeout(4000) });
+    if (res.status === 401) return ($("unpaired").hidden = false);
+    if (!res.ok) toast((await res.json().catch(() => ({}))).detail || "Can't switch scene");
+  } catch { toast("Can't reach the PC"); }
+  loadScenes();
+}
+
 async function load() {
+  loadScenes();
   try {
     const res = await fetch("/api/emotes", { cache: "no-store" });
     if (res.status === 401) return ($("unpaired").hidden = false);

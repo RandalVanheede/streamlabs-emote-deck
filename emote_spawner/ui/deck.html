@@ -93,6 +93,7 @@ section { display: flex; flex-direction: column; gap: 10px; }
   background: linear-gradient(180deg, #F4F1FB 0%, #B9B3CF 48%, #8F88AA 52%, #D2CDE3 100%); }
 .fader:disabled { opacity: .4; }
 
+#scenes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 #chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { all: unset; cursor: pointer; padding: 7px 12px; border-radius: 999px; font-size: 13px; background: var(--raised); color: #D9D4EA; }
 .chip:hover { background: var(--raised-hi); }
@@ -172,6 +173,7 @@ select.field { cursor: pointer; }
 
 <main>
   <section id="deck-area" aria-label="Emote pads">
+    <div id="scenes" role="group" aria-label="Streamlabs scene" hidden></div>
     <div id="deck"></div>
     <p id="hint" role="status">Click a pad to fire it on stream. Its settings open on the right.</p>
   </section>
@@ -260,6 +262,17 @@ select.field { cursor: pointer; }
           <option value="15">Every 15 min</option><option value="30">Every 30 min</option><option value="60">Every hour</option>
         </select>
       </div>
+    </section>
+    <section aria-labelledby="sl-h">
+      <h3 id="sl-h">Streamlabs scenes</h3>
+      <p>Switch your Streamlabs Desktop scene from here and from the phone remote. In Streamlabs open
+        <b>Settings, Remote Control</b>, click the QR code, choose <b>Show details</b> and copy the token. Streamlabs
+        must be running. Leave this empty to turn it off.</p>
+      <div class="row">
+        <label for="set-streamlabs">Token</label>
+        <input id="set-streamlabs" class="field" type="password" placeholder="Remote Control token" autocomplete="off" spellcheck="false">
+      </div>
+      <p id="streamlabs-status" role="status"></p>
     </section>
     <section aria-labelledby="cd-h">
       <h3 id="cd-h">Cooldowns</h3>
@@ -572,6 +585,7 @@ function renderSettings() {
   $("set-cd-global").value = settings.cooldown_global;
   $("set-list-minutes").value = settings.emote_list_minutes;
   $("set-cd-emote").value = settings.cooldown_emote;
+  $("set-streamlabs").value = settings.streamlabs_token;
   const base = location.origin + "/spawn/";
   $("link-random").value = `${base}random?token=${settings.token}`;
   $("link-one").value = `${base}EMOTE?token=${settings.token}`;
@@ -612,6 +626,10 @@ $("set-size").onchange = () => saveSetting({ size: Number($("set-size").value) }
 $("set-position").onchange = () => saveSetting({ position: $("set-position").value });
 $("set-duration").onchange = () => saveSetting({ duration: Number($("set-duration").value) });
 $("set-channel").onchange = () => saveSetting({ channel: $("set-channel").value.trim().replace(/^#/, "").toLowerCase() });
+$("set-streamlabs").onchange = async () => {
+  await saveSetting({ streamlabs_token: $("set-streamlabs").value.trim() });
+  setTimeout(pollOverlay, 600);  // show the new connection state without waiting for the next poll
+};
 $("update").onclick = async () => {
   const button = $("update"), label = button.textContent;
   if (!confirm(`${label}? Emote Deck downloads it, closes and starts again.`)) return;
@@ -642,6 +660,27 @@ async function saveSetting(changes) {
   renderSettings();
 }
 
+let scenesKey = "";
+async function loadScenes() {
+  const s = await api("GET", "/scenes");
+  const key = JSON.stringify(s);
+  if (key === scenesKey) return;  // redraw only on change, so keyboard focus survives the polling
+  scenesKey = key;
+  $("scenes").hidden = s.status === "off";
+  $("scenes").replaceChildren(...(s.scenes.length ? s.scenes.map((x) => {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.textContent = x.name;
+    chip.setAttribute("aria-pressed", String(x.id === s.active));
+    chip.onclick = async () => {
+      try { await api("POST", "/scenes/" + enc(x.id)); hint(`Switched to ${x.name}.`); }
+      catch (err) { hint(`Could not switch scene: ${err.message}`, true); }
+      loadScenes().catch(() => {});
+    };
+    return chip;
+  }) : [s.status === "Connected" ? "Streamlabs has no scenes." : `Streamlabs scenes: ${s.status}`]));
+}
+
 async function pollOverlay() {
   try {
     const info = await api("GET", "/info");
@@ -655,6 +694,8 @@ async function pollOverlay() {
       $("update").textContent = `Update to ${info.update}`;
     }
     $("hotkey-status").textContent = info.hotkeys;
+    $("streamlabs-status").textContent = info.streamlabs === "off" ? "Scene switching is off." : info.streamlabs;
+    loadScenes().catch(() => {});  // a scene hiccup must not blank the other status lines
     $("remote-status").textContent = info.remote === "off" ? "" : info.remote;
     $("chat-status").textContent = info.chat === "off" ? "Chat commands are off." : `Chat: ${info.chat}`;
     const tw = info.twitch;
