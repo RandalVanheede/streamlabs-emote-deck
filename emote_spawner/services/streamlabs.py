@@ -3,6 +3,8 @@
 import asyncio
 import itertools
 import json
+import sys
+import traceback
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -34,15 +36,19 @@ class Streamlabs:
     def active(self, scene_id: str | None):
         if scene_id != self._active:
             self._active = scene_id
-            self._on_change()
+            try:
+                self._on_change()
+            except Exception:  # a stream screens bug must not drop the Streamlabs connection
+                traceback.print_exc()
 
     async def run(self, url: str, token: str):
         """Connect with the Remote Control token and keep the scene list current. Reconnects until cancelled."""
         delay = 2
         while True:
-            self.status = "connecting"
+            self.status, step = "connecting", "opening the WebSocket"
             try:
                 async with connect(url) as ws:
+                    step = "auth"
                     reader = asyncio.create_task(self._read(ws))
                     try:
                         try:
@@ -52,8 +58,11 @@ class Streamlabs:
                             self.status = "Wrong token. Copy it again from Streamlabs: Settings, Remote Control."
                             return  # retrying a refused token is pointless; changing it restarts this
                         for event in EVENTS:
+                            step = f"subscribing to {event}"
                             await self._call(ws, event)
+                        step = "reading the scenes"
                         await self._fetch(ws)
+                        step = "connected"
                         self._ws, self.status, delay = ws, "Connected", 2
                         await reader
                     finally:
@@ -64,8 +73,9 @@ class Streamlabs:
                 self.status = "Disconnected from Streamlabs Desktop, retrying"
             except StreamlabsError as e:
                 self.status = f"Streamlabs Desktop refused a request: {e}"
-            except Exception:  # not running / Remote Control off / dropped; CancelledError still stops the loop
-                self.status = "Can't reach Streamlabs Desktop. Is it running, with Remote Control on?"
+            except Exception as e:  # not running / Remote Control off / dropped; CancelledError still stops the loop
+                print(f"Streamlabs ({step}): {e!r}", file=sys.stderr)
+                self.status = f"Can't reach Streamlabs Desktop. Is it running, with Remote Control on? ({type(e).__name__} while {step}: {e})"
             self.scenes, self.active = [], None
             await asyncio.sleep(delay)
             delay = min(delay * 2, 30)
