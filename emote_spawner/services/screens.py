@@ -16,7 +16,7 @@ from websockets.exceptions import ConnectionClosed
 
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 PLANS = {"1000": "tier 1", "2000": "tier 2", "3000": "tier 3", "Prime": "Prime"}
-ITEMS = {"bits": "cheer", "subscription": "sub", "follow": "follow", "donation": "donation"}  # Streamlabs type -> bar item
+ITEMS = {"bits": "cheer", "subscription": "sub", "resub": "sub", "follow": "follow", "donation": "donation"}  # Streamlabs type -> bar item
 
 CHARACTER_EXT = {".png", ".gif", ".webp", ".jpg", ".jpeg"}
 MAX_SIDE, MAX_FRAMES, KEY_TOLERANCE, MAX_PIXELS = 800, 300, 48, 2000 * 2000
@@ -113,7 +113,7 @@ def parse_event(data) -> list[tuple[str, dict]]:
         elif kind == "bits":
             amount = m.get("amount")
             detail = f"{amount} bit{'' if str(amount) == '1' else 's'}" if amount is not None else "bits"
-        elif kind == "subscription":
+        elif kind in ("subscription", "resub"):
             months = m.get("months") if isinstance(m.get("months"), int) else 1
             parts = [PLANS.get(str(m.get("sub_plan")), ""), f"{months} months" if months > 1 else ""]
             detail = ", ".join(p for p in parts if p) or "new sub"
@@ -129,6 +129,7 @@ class StreamlabsSocket:
 
     def __init__(self):
         self.status = "off"
+        self.last_event = ""  # shown in the deck, so the streamer can see events arrive (and why one was skipped)
 
     async def run(self, url: str, token: str, on_event):
         delay = 2
@@ -158,7 +159,15 @@ class StreamlabsSocket:
                                 except (ValueError, TypeError):
                                     continue
                                 if name == "event":
-                                    for item, info in parse_event(payload):
+                                    items = parse_event(payload)
+                                    kind = payload.get("type") if isinstance(payload, dict) else None
+                                    kind = kind[:40] if isinstance(kind, str) else "?"  # external data, shown in the deck
+                                    messages = payload.get("message") if isinstance(payload, dict) else None
+                                    tests = isinstance(messages, list) and any(
+                                        isinstance(m, dict) and (m.get("isTest") or m.get("repeat")) for m in messages)
+                                    self.last_event = f"{kind}" + ("" if items else " (skipped: a test alert or replay)" if tests
+                                                                   else " (not shown on the bar)")
+                                    for item, info in items:
                                         try:
                                             on_event(item, info)
                                         except Exception as e:  # e.g. settings.json not writable: not a connection problem

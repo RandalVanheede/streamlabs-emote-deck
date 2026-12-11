@@ -193,9 +193,16 @@ function spawnOne(ev, position) {
   spot.style.width = ev.size + "px";
   el.style.setProperty("--dur", ev.duration + "s");
   const [fx, fy] = position === "random" ? [Math.random(), Math.random()] : ANCHORS[position] || ANCHORS.center;
-  const half = ev.size / 2 + EDGE;  // keep the whole emote on screen
-  spot.style.left = half + fx * Math.max(0, innerWidth - 2 * half) + "px";
-  spot.style.top = half + fy * Math.max(0, innerHeight - 2 * half) + "px";
+  // Keep the whole emote on screen, using its real height (a wide GIF is less tall than its width). One bigger
+  // than the screen is centred on that axis instead of pinned to an edge.
+  const at = (f, room, extent) => (extent + 2 * EDGE >= room ? room / 2 : extent / 2 + EDGE + f * (room - extent - 2 * EDGE));
+  const place = () => {
+    const height = img.naturalWidth ? ev.size * img.naturalHeight / img.naturalWidth : ev.size;
+    spot.style.left = at(fx, innerWidth, ev.size) + "px";
+    spot.style.top = at(fy, innerHeight, height) + "px";
+  };
+  place();
+  img.addEventListener("load", place);
   face.append(img);
   el.append(face);
   spot.append(el);
@@ -397,7 +404,7 @@ class HTTPServerManager:
         @api.get("/info")
         async def info():
             return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS, "colors": COLORS, "positions": POSITIONS,
-                    "screens_url": f"{self.base_url}/screens", "screens": len(self._screen_clients), "screen": self.screen, "socket": self.socket.status,
+                    "screens_url": f"{self.base_url}/screens", "screens": len(self._screen_clients), "screen": self.screen, "socket": self.socket.status + (f". Last event: {self.socket.last_event}" if self.socket.last_event else ""),
                     "chat": self.chat_status, "streamlabs": self.streamlabs.status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
                     "hotkeys": self.hotkey_status, "remote": self.remote_status,
                     "version": __version__, "update": self.update and self.update["version"]}

@@ -210,6 +210,8 @@ def check_screen_logic():
     assert upcoming([{"day": 0, "time": "19:00", "weeks": "even"}], datetime(2026, 12, 22, 12, 0)) \
         == [{"day": "Mon", "date": "11 Jan", "time": "19:00"}]
     assert parse_event({"type": "follow", "for": "twitch_account", "message": [{"name": "t", "isTest": True}]}) == []  # test alerts
+    assert parse_event({"type": "resub", "for": "twitch_account", "message": [{"name": "r", "months": 4, "sub_plan": "2000"}]}) == \
+        [("sub", {"name": "r", "detail": "tier 2, 4 months"})]
     assert parse_event({"type": "bits", "for": "twitch_account", "message": [{"name": "a", "amount": "1"}]}) == [("cheer", {"name": "a", "detail": "1 bit"})]
     assert parse_event({"type": "subscription", "for": "twitch_account", "message": [{"name": "b", "months": 1, "sub_plan": "Prime"}]}) \
         == [("sub", {"name": "b", "detail": "Prime"})]
@@ -613,7 +615,7 @@ def main():
     want = {"cheer": {"name": "pixelpanda", "detail": "500 bits"}, "sub": {"name": "mossy_frog", "detail": "tier 1, 3 months"},
             "follow": {"name": "<b>starlight</b>", "detail": ""}, "donation": {"name": "cozycat", "detail": "€5.00"}}
     assert wait_for(lambda: call("GET", "/api/settings")["recent"] == want), call("GET", "/api/settings")["recent"]
-    assert call("GET", "/api/info")["socket"] == "Connected"
+    assert call("GET", "/api/info")["socket"].startswith("Connected. Last event: "), call("GET", "/api/info")["socket"]
     assert wait_for(lambda: screen_states[-1]["recent"] == want)
     assert wait_for(lambda: "2" in socket_seen), socket_seen  # Engine.IO 3: the client keeps the connection alive
     assert 'querySelector("b").textContent = r ? r.name' in page  # viewer names go in as text, never as markup
