@@ -72,13 +72,15 @@ class LibraryFiles(StaticFiles):
 OVERLAY_HTML = """<!doctype html>
 <html><head><meta charset="utf-8"><style>
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
-#unmute { position: fixed; top: 12px; left: 50%; translate: -50% 0; display: none; cursor: pointer;
+#unmute { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: none; cursor: pointer;
           font: 600 16px system-ui; color: #fff; background: #e5484d; padding: 8px 16px; border-radius: 8px; }
 /* Every emote gets a quick fade in/out (opacity, done in JS so it follows the display time). With no effect it
    also pops in (scale); an effect replaces the pop and animates transform. --dur is the display time.
-   .emote moves (fx-*); its .face holds mirror/tilt and the color effect (c-*), so they combine with any motion. */
-.emote { position: absolute; left: 50%; top: 50%; width: 256px; translate: -50% -50%; --dur: 3s;
-         animation: pop .9s cubic-bezier(.2, .9, .3, 1.3); }
+   .spot places it (centred on its left/top), .emote moves (fx-*); its .face holds mirror/tilt and the color effect (c-*),
+   so they combine with any motion. Only `transform`, never the translate/scale properties: Streamlabs' browser is
+   Chromium < 104, which ignores those (emotes then hung down-right of their spot). */
+.spot { position: absolute; left: 50%; top: 50%; width: 256px; transform: translate(-50%, -50%); }
+.emote { --dur: 3s; animation: pop .9s cubic-bezier(.2, .9, .3, 1.3); }
 .emote img { display: block; width: 100%; }
 .face { position: relative; isolation: isolate; }
 .c-flash   { animation: flash .4s steps(1) infinite; }
@@ -116,7 +118,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 @keyframes zoom      { to { transform: scale(6); } }
 @keyframes wobble { 0%,100% { transform: rotate(0) skewX(0); } 25% { transform: rotate(-12deg) skewX(8deg); }
                     75% { transform: rotate(12deg) skewX(-8deg); } }
-@keyframes pop { 0% { scale: 0; } 35% { scale: 1.25; } 60% { scale: .9; } 80%, 100% { scale: 1; } }
+@keyframes pop { 0% { transform: scale(0); } 35% { transform: scale(1.25); } 60% { transform: scale(.9); } 80%, 100% { transform: scale(1); } }
 </style></head><body>
 <div id="unmute">🔇 Sound blocked by the browser. Click here to enable</div><script>
 const unmute = document.getElementById("unmute");
@@ -176,6 +178,7 @@ const ANCHORS = { center: [.5, .5], top: [.5, 0], bottom: [.5, 1], "top-left": [
 const EDGE = 16;  // px between an emote and the screen edge
 
 function spawnOne(ev, position) {
+  const spot = document.createElement("div");
   const el = document.createElement("div");
   const face = document.createElement("div");
   const img = document.createElement("img");
@@ -186,17 +189,19 @@ function spawnOne(ev, position) {
   face.className = "face c-" + ev.color;
   face.style.setProperty("--src", `url("${src}")`);
   face.style.transform = `scaleX(${ev.mirror ? -1 : 1}) rotate(${ev.rotate}deg)`;
-  el.style.width = ev.size + "px";
+  spot.className = "spot";
+  spot.style.width = ev.size + "px";
   el.style.setProperty("--dur", ev.duration + "s");
   const [fx, fy] = position === "random" ? [Math.random(), Math.random()] : ANCHORS[position] || ANCHORS.center;
   const half = ev.size / 2 + EDGE;  // keep the whole emote on screen
-  el.style.left = half + fx * Math.max(0, innerWidth - 2 * half) + "px";
-  el.style.top = half + fy * Math.max(0, innerHeight - 2 * half) + "px";
+  spot.style.left = half + fx * Math.max(0, innerWidth - 2 * half) + "px";
+  spot.style.top = half + fy * Math.max(0, innerHeight - 2 * half) + "px";
   face.append(img);
   el.append(face);
-  document.body.append(el);
-  el.getAnimations({ subtree: true }).forEach((a) => (a.playbackRate = ev.speed));  // before the fade, which keeps real time
-  return el;
+  spot.append(el);
+  document.body.append(spot);
+  spot.getAnimations({ subtree: true }).forEach((a) => (a.playbackRate = ev.speed));  // before the fade, which keeps real time
+  return spot;
 }
 
 let spawns = 0;
