@@ -1,5 +1,6 @@
 """Image library service — copy, list, delete images."""
 
+import copy
 import json
 import os
 import re
@@ -17,11 +18,29 @@ ANIMATIONS = (
 COLORS = ("none", "rainbow", "flash")  # must match .c-* classes in the overlay
 POSITIONS = ("center", "random", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right")
 MAX_FILE_SIZE_MB = 10  # max single file size
+SCREENS = ("starting", "brb", "ending", "offline", "bar")  # must match the screens in ui/screens.html
+BAR_ITEMS = ("cheer", "sub", "follow", "donation")
+DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
 
 
 # App-wide settings (settings.json): default value and validator per key. "token" is managed by the library itself.
 def _number(lo, hi):
     return lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def _schedule(v):
+    """[{"day": 0-6 (Monday first), "time": "HH:MM", "weeks": "every" | "even" | "odd"}], at most 21."""
+    return isinstance(v, list) and len(v) <= 21 and all(
+        isinstance(e, dict) and set(e) == {"day", "time", "weeks"}
+        and isinstance(e["day"], int) and not isinstance(e["day"], bool) and 0 <= e["day"] <= 6
+        and isinstance(e["time"], str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", e["time"]) is not None
+        and e["weeks"] in ("every", "even", "odd") for e in v)
+
+
+def _recent(v):
+    return isinstance(v, dict) and set(v) <= set(BAR_ITEMS) and all(
+        isinstance(x, dict) and set(x) == {"name", "detail"} and all(isinstance(s, str) and len(s) <= 40 for s in x.values())
+        for x in v.values())
 
 
 SETTINGS = {
@@ -37,6 +56,23 @@ SETTINGS = {
     "streamlabs_token": ("", lambda v: isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.\-]{0,200}", v) is not None,
                          "The Streamlabs token has only letters, digits, . - and _ (at most 200)"),
     "order": ([], lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v), "Order must be a list of file names"),
+    # Stream screens (ui/screens.html)
+    "scene_map": ({}, lambda v: isinstance(v, dict) and len(v) <= 200 and all(isinstance(k, str) and len(k) <= 200 and x in SCREENS
+                                                                               for k, x in v.items()),
+                  "Each Streamlabs scene shows one of the screens, or nothing"),
+    "transition_seconds": (2, _number(0.5, 6), "The transition takes 0.5 to 6 seconds"),
+    "colors": (DEFAULT_COLORS, lambda v: isinstance(v, dict) and set(v) == set(DEFAULT_COLORS)
+               and all(isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in v.values()),
+               "Colours are #rrggbb values for ground, night, accent and glow"),
+    "ending_minutes": (5, lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 120,
+                       "The Ending soon timer is 0 (off) to 120 whole minutes"),
+    "schedule": ([], _schedule, "Each stream needs a day, a time (HH:MM) and every, even or odd weeks; at most 21"),
+    "bar_items": ({item: True for item in BAR_ITEMS},
+                  lambda v: isinstance(v, dict) and set(v) == set(BAR_ITEMS) and all(isinstance(x, bool) for x in v.values()),
+                  "Top bar items are on or off: cheer, sub, follow and donation"),
+    "socket_token": ("", lambda v: isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.\-]{0,2000}", v) is not None,
+                     "The socket token has only letters, digits, . - and _"),
+    "recent": ({}, _recent, "Latest supporters are names and details of at most 40 characters"),
 }
 
 def _optional(valid):
@@ -234,7 +270,7 @@ class Library:
             stored[key] = secrets.token_urlsafe(16)
         if missing:
             _write_json(path, stored)
-        return {**{k: default for k, (default, _, _) in SETTINGS.items()}, **stored}
+        return {**{k: copy.deepcopy(default) for k, (default, _, _) in SETTINGS.items()}, **stored}  # callers may edit dicts
 
     def update_app_settings(self, changes: dict) -> dict:
         current = self.app_settings()

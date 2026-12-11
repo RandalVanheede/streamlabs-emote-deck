@@ -49,6 +49,18 @@ python -m emote_spawner
    phone remote; tap one to switch. Streamlabs Desktop must be running (the app reconnects by itself when it starts later).
    The token is kept in `settings.json`, like the spawn token; clear the field to turn it off. The address
    (`ws://127.0.0.1:59650/api/websocket`) is `streamlabs_url` in `emote_spawner/config.py`.
+9. Stream screens: Starting soon, Be right back, Ending soon, Offline and a top bar over gameplay, with a mascot that
+   pulls the next screen down. Add one **Browser Source** (1920×1080) with `http://127.0.0.1:8765/screens` to a scene,
+   then add it to your other scenes with **Add Existing Source** so they share one page. In its properties turn off
+   **Shutdown source when not visible** and **Refresh browser when scene becomes active**, and set the Streamlabs scene
+   transition to **Cut**. In **Settings → Stream screens** pick which screen each Streamlabs scene shows (needs the
+   Streamlabs scenes token from step 8); unmapped scenes show nothing. **Show now** switches by hand until the next
+   Streamlabs scene switch. Also there: transition length, the Ending soon timer (counts down from when it comes up;
+   0 hides it), four colours, which top bar items show, and the streams listed on Offline (day, time, every / even /
+   odd ISO week; Offline shows the next three).
+   The top bar's cheer, sub, follow and donation names come from the Streamlabs **Socket API**: on streamlabs.com open
+   **Settings → API Settings → API Tokens**, copy **Your Socket API Token** and paste it in the same section. The app
+   keeps the latest of each in `settings.json`, so they survive a restart.
 
 Each spawn shows for the display time (default 3 s) with a quick (0.15 s) fade in and out, in the centre or at a
 random spot, at the size you pick (**Settings → Overlay**). Emotes without an animation also pop in with a bounce.
@@ -58,7 +70,7 @@ once (no loop). A new spawn replaces the one on screen, image and sound.
 The app window is a web page (`emote_spawner/ui/deck.html`) shown with pywebview: Edge WebView2 on Windows
 (built into Windows 10/11), WebKit on macOS. Its `/api/*` calls are refused unless they come from the app itself.
 
-Other endpoints: `/images` (list), `/health`, `/static/{filename}`.
+Other endpoints: `/images` (list), `/health`, `/static/{filename}`, `/screen-state` and `/screen-events` (what the stream screens show).
 
 ## Self-check
 ```bash

@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stream screens</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Browser Source page (1920x1080): Starting soon, BRB, Ending soon, Offline and a top bar over gameplay.
+   Sizes are in vw because the page is the whole 16:9 source. Plain CSS only (no container queries or color-mix):
+   OBS/Streamlabs browser sources run an older Chromium. Colours come from the app as --vars (see setColors). */
+:root { --blue: #002ec1; --night: #170736; --pink: #f80af8; --cyan: #01c9fd; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: #fff;
+  font-family: Fredoka, "Arial Rounded MT Bold", system-ui, sans-serif; }
+[hidden] { display: none !important; }
+.scene { position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 5vw;
+  background: linear-gradient(180deg, var(--g-top) 0%, var(--blue) 55%, var(--g-bot) 100%); }
+.off { background: linear-gradient(180deg, var(--n-top) 0%, var(--night) 55%, var(--n-bot) 100%); }
+.ov { background: transparent; place-items: start stretch; padding: 0; }
+.back { position: absolute; inset: 0; width: 100%; height: 100%; }
+.drift { animation: sway var(--t) ease-in-out infinite alternate; }
+@keyframes sway { to { transform: translateX(var(--x)); } }
+.bulb { animation: glow 2.4s ease-in-out infinite; }
+@keyframes glow { 50% { opacity: .45; } }
+
+.sign { position: relative; z-index: 2; display: grid; grid-template-columns: auto auto; align-items: center; gap: 3vw;
+  padding: 3vw 4.4vw; border: .45vw solid var(--cyan); border-radius: 4vw;
+  background: linear-gradient(165deg, rgba(255,255,255,.16), rgba(255,255,255,.03) 42%, rgba(23,7,54,.5));
+  box-shadow: 0 0 1.2vw var(--cyan), inset 0 0 1.4vw var(--cyan-a), 0 2.6vw 3.4vw -.6vw rgba(0,0,40,.6); }
+.sign::before { content: ""; position: absolute; inset: .9vw; border-radius: 3vw; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255,255,255,.16) 0 16%, transparent 16.2%); }
+.sign::after { content: ""; position: absolute; inset: -1.3vw; border: .16vw solid rgba(255,255,255,.28); border-radius: 5.2vw; pointer-events: none; }
+.wire { position: absolute; bottom: calc(100% + 1.3vw); width: .25vw; height: 30vw; background: linear-gradient(transparent, rgba(255,255,255,.45)); }
+.wire:first-child { left: 14%; } .wire:nth-child(2) { right: 14%; }
+.off .sign { border-color: var(--pink); box-shadow: 0 0 1.2vw var(--pink), inset 0 0 1.4vw var(--pink-a), 0 2.6vw 3.4vw -.6vw rgba(0,0,0,.6); }
+.words { position: relative; display: grid; gap: 1.4vw; justify-items: start; }
+.hl { font-weight: 700; font-size: 6.6vw; line-height: .98;
+  text-shadow: 0 0 .25vw #fff, 0 0 1.1vw var(--pink), 0 0 2.4vw var(--pink), 0 .9vw 1.4vw rgba(0,0,40,.55); }
+.off .hl { text-shadow: 0 0 .25vw #fff, 0 0 1.1vw var(--cyan), 0 0 2.4vw var(--cyan), 0 .9vw 1.4vw rgba(0,0,0,.6); }
+.sub { font-weight: 600; font-size: 2vw; line-height: 1.2; color: var(--cyan); text-shadow: 0 0 1vw var(--cyan-a), 0 .3vw .4vw rgba(0,0,40,.5); }
+.timer { display: flex; align-items: center; gap: 1.4vw; }
+.bar { width: 22vw; height: 2vw; border: .3vw solid var(--pink); border-radius: 2vw; padding: .3vw;
+  box-shadow: 0 0 .9vw var(--pink), inset 0 .3vw .5vw rgba(0,0,40,.5); }
+.bar i { display: block; height: 100%; border-radius: 2vw; transform-origin: left; transition: transform 1s linear;
+  background: linear-gradient(var(--soft), var(--pink) 55%, var(--pink-dark)); }
+.timer b { font-weight: 700; font-size: 2.6vw; font-variant-numeric: tabular-nums; text-shadow: 0 0 1vw var(--pink); }
+.sched { display: flex; gap: 1.1vw; flex-wrap: wrap; }
+.sched span { font-weight: 600; font-size: 1.7vw; line-height: 1; border: .25vw solid var(--cyan); border-radius: 5vw; padding: .9vw 1.5vw;
+  box-shadow: 0 0 .7vw var(--cyan); background: linear-gradient(rgba(255,255,255,.12), rgba(255,255,255,0)); }
+.sched b { color: var(--pink); margin-right: .6vw; }
+.mascot { width: 21vw; height: 19.5vw; overflow: visible; animation: bob 3s ease-in-out infinite; }
+.off .mascot { animation-duration: 5s; }
+@keyframes bob { 50% { transform: translateY(-1.1vw); } }
+.eye { transform-box: fill-box; transform-origin: center; animation: blink 4s infinite; }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+.wave { transform-box: view-box; transform-origin: 110px 76px; animation: wave 1.2s ease-in-out infinite alternate; }
+@keyframes wave { to { transform: rotate(-38deg); } }
+.rise { animation: rise 3s ease-out infinite; opacity: 0; }
+.rise.b { animation-delay: 1.5s; }
+@keyframes rise { 0% { opacity: 0; transform: translate(0,0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(8px,-28px); } }
+.z { font: 700 14px Fredoka, sans-serif; }
+.spark { position: absolute; width: var(--s); height: var(--s); animation: drift var(--f) ease-in-out infinite alternate; }
+.spark svg { width: 100%; height: 100%; display: block; overflow: visible; animation: twinkle var(--d) ease-in-out infinite; opacity: .45; }
+@keyframes twinkle { 50% { opacity: 1; transform: scale(1.2) rotate(var(--rt)); } }
+@keyframes drift { to { transform: translate(var(--dx), var(--dy)); } }
+
+/* Top bar over gameplay */
+.topbar { position: relative; z-index: 2; margin: 1.4vw 1.6vw 0; display: grid; align-items: center; gap: 1.4vw;
+  padding: .9vw 1.8vw .9vw 1vw; border: .3vw solid var(--cyan); border-radius: 2.2vw;
+  background: linear-gradient(180deg, var(--g-bot), var(--blue) 45%, var(--night));
+  box-shadow: 0 0 1vw var(--cyan), inset 0 .25vw 0 rgba(255,255,255,.25), 0 1.2vw 2vw rgba(0,0,30,.6); }
+.topbar .mini { width: 6.6vw; height: 6.1vw; margin: -1.6vw 0 -.6vw; overflow: visible; animation: bob 3s ease-in-out infinite; }
+.lab { display: flex; align-items: center; gap: 1vw; padding: .3vw 0 .3vw 1.4vw; border-left: .15vw solid rgba(255,255,255,.18); line-height: 1.1; min-width: 0; border-radius: 1vw; }
+.lab svg { flex: none; width: 3.4vw; height: 3.4vw; overflow: visible; }
+.lab div { display: grid; min-width: 0; }
+.lab small { font-weight: 600; font-size: 1.1vw; color: var(--cyan); }
+.lab b { font-weight: 700; font-size: 1.7vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 .8vw var(--pink-a); }
+.lab em { font-weight: 600; font-size: 1.2vw; font-style: normal; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab.new { animation: flash 1.6s ease-in-out 3; }
+@keyframes flash { 50% { background: var(--pink-a); } }
+
+/* The pull-down transition: the mascot hangs from a rail and drags the next screen down */
+.pull { position: absolute; inset: 0; z-index: 9; pointer-events: none; transform: translateY(-200%); }
+.rail { position: absolute; left: -2%; right: -2%; bottom: 0; height: 3.4vw; border-radius: 1.7vw; border-top: .3vw solid var(--cyan);
+  background: linear-gradient(var(--rail-hi), var(--blue) 40%, var(--rail-lo));
+  box-shadow: 0 0 1vw var(--cyan-a), 0 1.4vw 2.4vw rgba(0,0,40,.55); }
+.pm { position: absolute; top: calc(100% - 2.4vw); left: 50%; width: 21vw; height: 22.5vw; margin-left: -10.5vw; overflow: visible; }
+.kick { transform-box: fill-box; transform-origin: 50% 0; animation: kick .28s ease-in-out infinite alternate; }
+.kick.b { animation-delay: -.14s; }
+@keyframes kick { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } .rise { opacity: 1; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+
+<div class="pull" id="pull"><div class="rail"></div><svg class="pm" viewBox="0 0 140 150" aria-hidden="true"></svg></div>
+
+<section class="scene" data-id="starting" data-face="awake" data-acc="phones" hidden>
+  <div class="sign"><i class="wire"></i><i class="wire"></i>
+    <div class="words"><div class="hl">Starting<br>soon</div><div class="sub">get comfy, we're almost live</div></div>
+    <svg class="mascot" viewBox="0 0 140 130"></svg>
+  </div>
+</section>
+
+<section class="scene" data-id="brb" data-face="sleep" data-acc="mug" hidden>
+  <div class="sign"><i class="wire"></i><i class="wire"></i>
+    <div class="words"><div class="hl">Be right<br>back</div><div class="sub">grabbing a drink, stay cosy</div></div>
+    <svg class="mascot" viewBox="0 0 140 130"></svg>
+  </div>
+</section>
+
+<section class="scene" data-id="ending" data-face="happy" data-acc="wave" hidden>
+  <div class="sign"><i class="wire"></i><i class="wire"></i>
+    <div class="words">
+      <div class="hl">Ending<br>soon</div>
+      <div class="timer" id="timer"><div class="bar"><i id="drain"></i></div><b id="left"></b></div>
+      <div class="sub">thanks for hanging out!</div>
+    </div>
+    <svg class="mascot" viewBox="0 0 140 130"></svg>
+  </div>
+</section>
+
+<section class="scene off" data-id="offline" data-face="sleep" data-acc="cap" hidden>
+  <div class="sign"><i class="wire"></i><i class="wire"></i>
+    <div class="words"><div class="hl">Offline</div><div class="sched" id="sched"></div><div class="sub" id="no-sched">see you next time</div></div>
+    <svg class="mascot" viewBox="0 0 140 130"></svg>
+  </div>
+</section>
+
+<section class="scene ov" data-id="bar" hidden>
+  <div class="topbar" id="topbar"><svg class="mini" viewBox="0 0 140 130"></svg></div>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let C = { ground: "#002ec1", night: "#170736", accent: "#f80af8", glow: "#01c9fd" };
+const STAR_D = "M50 4C54 38 62 46 96 50C62 54 54 62 50 96C46 62 38 54 4 50C38 46 46 38 50 4z";
+const HEART_D = "M50 88C20 66 6 50 6 32C6 18 17 8 30 8C39 8 46 13 50 21C54 13 61 8 70 8C83 8 94 18 94 32C94 50 80 66 50 88Z";
+const BODY = "M70 18C96 18 112 40 112 66C112 92 94 104 70 104C46 104 28 92 28 66C28 40 44 18 70 18Z";
+const LABELS = { cheer: "Cheer", sub: "Subscriber", follow: "Follower", donation: "Donation" };
+
+// Mix two #rrggbb colours: t = 0 gives a, 1 gives b (derived shades follow the four chosen colours)
+function mix(a, b, t) {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+let seed = 11;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+
+function setColors() {
+  const s = document.documentElement.style, { ground: G, night: N, accent: P, glow: Y } = C;
+  Object.entries({
+    "--blue": G, "--night": N, "--pink": P, "--cyan": Y, "--g-top": mix(G, "#000000", .35), "--g-bot": mix(G, "#ffffff", .12),
+    "--n-top": mix(N, "#000000", .6), "--n-bot": mix(N, "#ffffff", .1), "--cyan-a": Y + "73", "--pink-a": P + "66",
+    "--soft": mix(P, "#ffffff", .6), "--pink-dark": mix(P, "#000000", .3), "--rail-hi": mix(G, "#ffffff", .35), "--rail-lo": mix(G, "#000000", .4),
+  }).forEach(([k, v]) => s.setProperty(k, v));
+  const stop = (o, c, a = 1) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`;
+  $("defs").innerHTML = `
+    <radialGradient id="haloW">${stop(0, "#ffffff", .55)}${stop(1, "#ffffff", 0)}</radialGradient>
+    <radialGradient id="haloP">${stop(0, P, .7)}${stop(1, P, 0)}</radialGradient>
+    <radialGradient id="haloC">${stop(0, Y, .7)}${stop(1, Y, 0)}</radialGradient>
+    <radialGradient id="orbP">${stop(0, P, .35)}${stop(1, P, 0)}</radialGradient>
+    <radialGradient id="orbC">${stop(0, Y, .3)}${stop(1, Y, 0)}</radialGradient>
+    <radialGradient id="moonG" cx=".35" cy=".35">${stop(0, "#ffffff")}${stop(.6, mix(P, "#ffffff", .82))}${stop(1, mix(P, "#ffffff", .45))}</radialGradient>
+    <radialGradient id="bodyC" cx=".38" cy=".3" r=".8">${stop(0, mix(Y, "#ffffff", .5))}${stop(.45, mix(Y, G, .6))}${stop(1, N)}</radialGradient>
+    <radialGradient id="bodyP" cx=".38" cy=".3" r=".8">${stop(0, mix(P, "#ffffff", .55))}${stop(.45, mix(P, N, .4))}${stop(1, N)}</radialGradient>
+    <linearGradient id="mugG" x1="0" y1="0" x2="1" y2="0">${stop(0, mix(Y, "#ffffff", .5))}${stop(1, mix(Y, "#000000", .25))}</linearGradient>`;
+}
+
+/* ---------- mascot ---------- */
+function mascot(face, acc, off) {
+  const { accent: P, glow: Y } = C, col = off ? P : Y;
+  const FACE = {
+    awake: `<ellipse class="eye" cx="56" cy="62" rx="5" ry="7" fill="#fff"/><ellipse class="eye" cx="84" cy="62" rx="5" ry="7" fill="#fff"/><path d="M64 76q6 6 12 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`,
+    sleep: `<path d="M50 64q6 5 12 0M78 64q6 5 12 0" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><circle cx="70" cy="78" r="3" fill="#fff"/><text class="z rise" x="100" y="22" fill="${Y}">z</text><text class="z rise b" x="108" y="14" fill="${Y}">z</text>`,
+    happy: `<path d="M50 66q6-9 12 0M78 66q6-9 12 0" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><path d="M62 76q8 10 16 0z" fill="#fff"/>`,
+  };
+  const ACC = {
+    phones: `<path d="M30 60C30 6 110 6 110 60" fill="none" stroke="#fff" stroke-width="5"/>
+      <rect x="20" y="50" width="16" height="26" rx="7" fill="${P}" stroke="#fff" stroke-width="2"/><rect x="104" y="50" width="16" height="26" rx="7" fill="${P}" stroke="#fff" stroke-width="2"/>
+      <rect x="23" y="54" width="4" height="12" rx="2" fill="#fff" opacity=".6"/><rect x="107" y="54" width="4" height="12" rx="2" fill="#fff" opacity=".6"/>`,
+    mug: `<path d="M120 92q8 0 8 8t-8 8" fill="none" stroke="${Y}" stroke-width="4"/>
+      <rect x="100" y="88" width="22" height="24" rx="5" fill="url(#mugG)" stroke="#fff" stroke-width="2"/><rect x="104" y="92" width="4" height="14" rx="2" fill="#fff" opacity=".6"/>
+      <path class="rise" d="M106 82q-4-6 0-12t0-12" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".8"/>
+      <path class="rise b" d="M114 82q-4-6 0-12t0-12" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".8"/>`,
+    wave: "",
+    cap: `<path d="M34 40Q70 -2 106 34Q120 40 126 58Q112 44 98 42Z" fill="${P}"/><path d="M50 22Q70 6 92 16" fill="none" stroke="#fff" stroke-width="3" opacity=".45" stroke-linecap="round"/>
+      <path d="M32 40Q70 20 108 36" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/><circle cx="126" cy="60" r="8" fill="#fff"/><circle cx="123" cy="57" r="3" fill="${Y}" opacity=".5"/>`,
+  };
+  return `<ellipse cx="70" cy="122" rx="36" ry="5" fill="#000" opacity=".3"/>
+    <ellipse cx="54" cy="112" rx="11" ry="7" fill="${col}" stroke="#fff" stroke-width="1.5"/><ellipse cx="86" cy="112" rx="11" ry="7" fill="${col}" stroke="#fff" stroke-width="1.5"/>
+    <path d="M30 76q-14 6-12 20" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round"/>
+    <path class="${acc === "wave" ? "wave" : ""}" d="M110 76q14 6 12 20" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round"/>
+    <path d="${BODY}" fill="none" stroke="${col}" stroke-width="14" opacity=".22"/>
+    <path d="${BODY}" fill="url(#${off ? "bodyP" : "bodyC"})" stroke="${col}" stroke-width="4"/>
+    <path d="M40 86Q70 108 100 86" fill="none" stroke="#000" stroke-width="6" opacity=".18" stroke-linecap="round"/>
+    <ellipse cx="52" cy="38" rx="13" ry="7" fill="#fff" opacity=".55" transform="rotate(-28 52 38)"/><circle cx="68" cy="30" r="3" fill="#fff" opacity=".75"/>
+    <circle cx="46" cy="74" r="6" fill="${P}" opacity=".75"/><circle cx="94" cy="74" r="6" fill="${P}" opacity=".75"/>
+    ${FACE[face]}${ACC[acc]}`;
+}
+function pullMascot() {
+  const { accent: P, glow: Y } = C;
+  return `<path d="M34 100Q20 54 50 10M106 100Q120 54 90 10" fill="none" stroke="${Y}" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="50" cy="9" r="8" fill="${Y}" stroke="#fff" stroke-width="2"/><circle cx="90" cy="9" r="8" fill="${Y}" stroke="#fff" stroke-width="2"/>
+    <g transform="translate(0 34)">
+      <ellipse class="kick" cx="54" cy="110" rx="10" ry="7" fill="${Y}" stroke="#fff" stroke-width="1.5"/><ellipse class="kick b" cx="86" cy="110" rx="10" ry="7" fill="${Y}" stroke="#fff" stroke-width="1.5"/>
+      <path d="${BODY}" fill="none" stroke="${Y}" stroke-width="14" opacity=".22"/>
+      <path d="${BODY}" fill="url(#bodyC)" stroke="${Y}" stroke-width="4"/>
+      <path d="M40 86Q70 108 100 86" fill="none" stroke="#000" stroke-width="6" opacity=".18" stroke-linecap="round"/>
+      <ellipse cx="52" cy="38" rx="13" ry="7" fill="#fff" opacity=".55" transform="rotate(-28 52 38)"/>
+      <circle cx="46" cy="74" r="6" fill="${P}" opacity=".75"/><circle cx="94" cy="74" r="6" fill="${P}" opacity=".75"/>
+      <path d="M50 58l11 6-11 6M90 58l-11 6 11 6" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <ellipse cx="70" cy="81" rx="6" ry="7" fill="#fff"/><path d="M116 30q-5 8 0 11q5-3 0-11z" fill="${mix(Y, "#ffffff", .7)}"/>
+    </g>`;
+}
+
+/* ---------- backdrop: orbs, dust, moon, fairy lights, clouds ---------- */
+function clouds(y, rmin, rmax, step, fill, rim, t, x) {
+  let rims = "", body = "";
+  for (let cx = -80; cx < 1700; cx += step) {
+    const r = rmin + rnd() * (rmax - rmin), cy = y + rnd() * 24;
+    rims += `<circle cx="${cx}" cy="${cy - 7}" r="${r}" fill="${rim}"/>`;
+    body += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/>`;
+  }
+  return `<g class="drift" style="--t:${t}s;--x:${x}px">${rims}${body}<rect x="-120" y="${y + 10}" width="1840" height="${900 - y}" fill="${fill}"/></g>`;
+}
+function lights(off) {
+  const P = [[-20, 30], [400, 150], [800, 40], [1200, 150], [1620, 30]];
+  let wire = `M${P[0]}`, bulbs = "";
+  for (let s = 0; s < 4; s += 2) {
+    const [a, c, b] = [P[s], P[s + 1], P[s + 2]];
+    wire += ` Q${c} ${b}`;
+    for (let k = 1; k < 10; k++) {
+      const t = k / 10, u = 1 - t;
+      const x = u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], y = u * u * a[1] + 2 * u * t * c[1] + t * t * b[1];
+      const pink = (k + s) % 2 === 1;
+      bulbs += `<g transform="translate(${x.toFixed(1)} ${(y + 12).toFixed(1)})">
+        ${off ? "" : `<circle class="bulb" r="30" fill="url(#${pink ? "haloP" : "haloC"})" style="animation-delay:${-rnd() * 2.4}s"/>`}
+        <rect x="-4" y="-14" width="8" height="7" rx="2" fill="#0a0a2a"/>
+        <ellipse rx="7" ry="10" fill="${off ? mix(C.night, "#ffffff", .2) : pink ? C.accent : C.glow}"/><ellipse cx="-2.5" cy="-3" rx="2" ry="3.5" fill="#fff" opacity="${off ? .25 : .8}"/></g>`;
+    }
+  }
+  return `<path d="${wire}" fill="none" stroke="#0a0a2a" stroke-width="3"/>${bulbs}`;
+}
+function backdrop(off) {
+  let dust = "";
+  for (let i = 0; i < 70; i++) dust += `<circle cx="${rnd() * 1600}" cy="${rnd() * 620}" r="${.8 + rnd() * 2}" fill="#fff" opacity="${.15 + rnd() * .5}"/>`;
+  const base = off ? C.night : C.ground, W = "#ffffff";
+  const L = off
+    ? [[mix(base, W, .12), mix(base, W, .2)], [mix(base, W, .06), mix(base, W, .16)], [base, mix(base, W, .24)]]
+    : [[mix(base, W, .25), mix(base, W, .5)], [mix(base, W, .12), mix(base, W, .4)], [mix(base, "#000000", .15), mix(base, W, .32)]];
+  const moon = off ? `<circle cx="1360" cy="190" r="170" fill="url(#haloW)"/><circle cx="1360" cy="190" r="78" fill="url(#moonG)"/>
+    <circle cx="1338" cy="172" r="12" fill="${mix(C.accent, W, .45)}" opacity=".45"/><circle cx="1384" cy="214" r="17" fill="${mix(C.accent, W, .45)}" opacity=".35"/>` : "";
+  return `<svg class="back gen" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <circle cx="160" cy="260" r="420" fill="url(#orbP)"/><circle cx="1480" cy="640" r="460" fill="url(#orbC)"/>${dust}${moon}
+    ${clouds(700, 80, 120, 130, ...L[0], 9, 30)}${clouds(770, 65, 100, 110, ...L[1], 7, -24)}${clouds(840, 55, 85, 95, ...L[2], 6, 18)}
+    ${lights(off)}</svg>`;
+}
+
+/* ---------- small sprites ---------- */
+function sprites(cols) {
+  const SPRITES = [
+    (c) => `<circle cx="50" cy="50" r="70" fill="url(#${c === C.accent ? "haloP" : "haloW"})"/><path d="${STAR_D}" fill="${c}"/>`,
+    (c) => `<path d="${HEART_D}" fill="${c}" fill-opacity=".25" stroke="${c}" stroke-width="9" stroke-linejoin="round"/>`,
+    (c) => `<circle cx="50" cy="50" r="36" fill="none" stroke="${c}" stroke-width="10"/><circle cx="38" cy="36" r="6" fill="#fff" opacity=".6"/>`,
+    (c) => `<circle cx="50" cy="50" r="24" fill="${c}"/><circle cx="43" cy="42" r="7" fill="#fff" opacity=".6"/>`,
+    (c) => `<path d="M50 10v80M10 50h80" stroke="${c}" stroke-width="12" stroke-linecap="round"/>`,
+    (c) => `<path d="M64 8A42 42 0 1 0 92 62A34 34 0 1 1 64 8Z" fill="${c}"/>`,
+    (c) => `<path d="M24 70a16 16 0 0 1 2-32a22 22 0 0 1 42-6a18 18 0 0 1 8 38z" fill="${c}" fill-opacity=".2" stroke="${c}" stroke-width="7" stroke-linejoin="round"/>`,
+  ];
+  let out = "";
+  for (let n = 0; n < 30;) {
+    const x = 2 + rnd() * 94, y = 10 + rnd() * 66;
+    if (x > 18 && x < 80 && y > 16 && y < 80) continue;  // keep the sign clear
+    const sz = 1 + rnd() * 2.4, f = SPRITES[Math.floor(rnd() * SPRITES.length)];
+    out += `<div class="spark gen" style="left:${x}%;top:${y}%;--s:${sz}vw;--f:${5 + rnd() * 6}s;--dx:${(rnd() - .5) * 3}vw;--dy:${-1 - rnd() * 3}vw"><svg viewBox="0 0 100 100" style="--d:${2 + rnd() * 3}s;--rt:${(rnd() - .5) * 40}deg;animation-delay:${-rnd() * 4}s">${f(cols[n % cols.length])}</svg></div>`;
+    n++;
+  }
+  return out;
+}
+
+function icon(item) {
+  const { accent: P, glow: Y } = C;
+  return {
+    cheer: `<circle cx="50" cy="50" r="62" fill="url(#haloP)"/><path d="M50 6L88 40L50 94L12 40Z" fill="${P}" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><path d="M12 40H88M50 6L34 40L50 94L66 40Z" fill="none" stroke="#fff" stroke-width="3" opacity=".55"/>`,
+    sub: `<circle cx="50" cy="50" r="62" fill="url(#haloC)"/><path d="M50 6l13 27 30 4-22 21 5 30-26-14-26 14 5-30L7 37l30-4z" fill="${Y}" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><ellipse cx="40" cy="36" rx="6" ry="4" fill="#fff" opacity=".6"/>`,
+    follow: `<circle cx="50" cy="50" r="62" fill="url(#haloP)"/><path d="${HEART_D}" fill="${P}" stroke="#fff" stroke-width="4"/><ellipse cx="28" cy="28" rx="8" ry="5" fill="#fff" opacity=".6" transform="rotate(-30 28 28)"/>`,
+    donation: `<circle cx="50" cy="50" r="62" fill="url(#haloC)"/><circle cx="50" cy="50" r="42" fill="${Y}" stroke="#fff" stroke-width="4"/><circle cx="50" cy="50" r="31" fill="none" stroke="#fff" stroke-width="3" opacity=".55"/><path d="M58 36a14 14 0 1 0 0 28M36 46h18M36 54h18" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>`,
+  }[item];
+}
+
+const scenes = [...document.querySelectorAll(".scene")];
+function render() {  // (re)draw all generated artwork in the current colours
+  seed = 11;
+  setColors();
+  for (const s of scenes) {
+    s.querySelectorAll(".gen").forEach((el) => el.remove());
+    if (s.classList.contains("ov")) continue;
+    const off = s.classList.contains("off");
+    s.querySelector(".mascot").innerHTML = mascot(s.dataset.face, s.dataset.acc, off);
+    s.insertAdjacentHTML("afterbegin", backdrop(off) + sprites(off ? [C.accent, C.glow, "#ffffff", mix(C.ground, "#ffffff", .55)] : [C.accent, C.glow, "#ffffff"]));
+  }
+  document.querySelector(".pm").innerHTML = pullMascot();
+  document.querySelector(".topbar .mini").innerHTML = mascot("awake", "phones", false);
+  barKey = "";  // icons use the colours too
+}
+
+/* ---------- top bar ---------- */
+let barKey = "", lastRecent = {};
+function renderBar(items, recent) {
+  const key = JSON.stringify([items, recent]);
+  if (key === barKey) return;
+  barKey = key;
+  const bar = $("topbar");
+  bar.querySelectorAll(".lab").forEach((el) => el.remove());
+  bar.style.gridTemplateColumns = `auto repeat(${items.length}, minmax(0, 1fr))`;
+  for (const item of items) {
+    const r = recent[item], lab = document.createElement("div");
+    lab.className = "lab";
+    lab.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${icon(item)}</svg><div><small></small><b></b><em></em></div>`;
+    lab.querySelector("small").textContent = LABELS[item];
+    lab.querySelector("b").textContent = r ? r.name : "no one yet";  // names come from viewers: text only, never markup
+    lab.querySelector("em").textContent = r ? r.detail : "";
+    if (r && lastRecent[item] && JSON.stringify(r) !== JSON.stringify(lastRecent[item])) lab.classList.add("new");
+    bar.append(lab);
+  }
+  lastRecent = recent;
+}
+
+/* ---------- ending timer and schedule ---------- */
+let endAt = 0, endTotal = 0;
+function tick() {
+  $("timer").hidden = !endTotal;
+  if (!endTotal) return;
+  const left = Math.max(0, Math.round((endAt - Date.now()) / 1000));
+  $("left").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  $("drain").style.transform = `scaleX(${left / endTotal})`;
+}
+setInterval(tick, 1000);
+function renderSchedule(list) {
+  $("sched").replaceChildren(...list.map((s) => {
+    const pill = document.createElement("span"), day = document.createElement("b");
+    day.textContent = s.day;
+    pill.append(day, `${s.date}, ${s.time}`);
+    return pill;
+  }));
+  $("sched").hidden = !list.length;
+  $("no-sched").hidden = !!list.length;
+}
+
+/* ---------- pull-down transition ---------- */
+const pull = $("pull");
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let cur, busy = false, pending, seconds = 2;  // cur: undefined until the first state, null = nothing shown
+const sceneFor = (id) => scenes.find((s) => s.dataset.id === id) || null;
+function show(id) {
+  scenes.forEach((s) => { s.hidden = s.dataset.id !== id; s.style.zIndex = ""; });
+  cur = id;
+}
+function go(id) {
+  if (busy) { pending = id; return; }
+  if (id === cur) return;
+  if (cur === undefined || reduce) return show(id);  // first load: no transition
+  busy = true;
+  try { transition(id); } catch (err) {  // e.g. a source with no size yet: never leave the queue stuck
+    console.warn("transition failed", err);
+    finish(id, []);
+  }
+}
+function finish(id, anims) {
+  show(id);
+  anims.forEach((a) => a.cancel());
+  busy = false;
+  if (pending !== undefined) { const p = pending; pending = undefined; go(p); }
+}
+function transition(id) {
+  const prev = sceneFor(cur), next = sceneFor(id);
+  const H = (innerHeight / innerWidth * 100) || 56.25;  // screen height in vw (16:9 if the source has no size yet)
+  // [offset, rail y in vw, easing]: drop in, tug, slip back, tug again, drag down, fall off.
+  // Keyframes sit exactly at y = 0 and y = H so the clamped clips never drift from the rail within a segment.
+  const KEYS = [[0, -26, "ease-in"], [.12, 0, "ease-out"], [.2, 9, "ease-in-out"], [.3, 4, "ease-in-out"], [.44, 21, "ease-in-out"],
+                [.56, 17, "ease-in"], [.86, H, "ease-out"], [1, H + 28, "linear"]];
+  const clamp = (v) => Math.min(H, Math.max(0, v));
+  const opts = { duration: seconds * 1000, fill: "forwards" };
+  const anims = [pull.animate(KEYS.map(([offset, y, easing]) => ({ offset, easing, transform: `translateY(${y - H}vw)` })), opts)];
+  if (next) {  // revealed from the top, right under the rail
+    next.hidden = false;
+    next.style.zIndex = 5;
+    anims.push(next.animate(KEYS.map(([offset, y, easing]) => ({ offset, easing, clipPath: `inset(0 0 ${clamp(H - y)}vw 0)` })), opts));
+  }
+  if (prev) {  // and the old screen is rolled away, so a transparent next (top bar, nothing) works too
+    anims.push(prev.animate(KEYS.map(([offset, y, easing]) => ({ offset, easing, clipPath: `inset(${clamp(y)}vw 0 0 0)` })), opts));
+  }
+  Promise.all(anims.map((a) => a.finished)).then(() => finish(id, anims), () => finish(id, anims));
+}
+
+/* ---------- state from the app ---------- */
+let colorKey = "";
+function apply(state) {
+  if (JSON.stringify(state.colors) !== colorKey) {
+    colorKey = JSON.stringify(state.colors);
+    C = state.colors;
+    render();
+  }
+  seconds = state.transition;
+  endAt = Date.now() + state.ending_left * 1000;  // the app counts from when Ending soon came up
+  endTotal = state.ending_total;
+  tick();
+  renderSchedule(state.upcoming);
+  renderBar(state.bar, state.recent);
+  go(state.screen === "none" ? null : state.screen);
+}
+
+render();
+const events = new EventSource("/screen-events");
+let bootId = null;
+events.addEventListener("hello", (e) => {
+  if (bootId && e.data !== bootId) location.reload();  // the app restarted (maybe updated): load the new page
+  bootId = e.data;
+});
+events.onmessage = (e) => apply(JSON.parse(e.data));
+// The schedule moves on with the clock, not with an event. Only the schedule: an old answer must not undo a newer screen.
+setInterval(() => fetch("/screen-state").then((r) => r.json()).then((s) => renderSchedule(s.upcoming)).catch(() => {}), 60 * 1000);
+</script>
+</body>
+</html>

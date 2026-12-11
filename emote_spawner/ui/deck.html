@@ -124,6 +124,8 @@ select.field { cursor: pointer; }
 .check { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--led); cursor: pointer; }
 .dialog-actions { display: flex; justify-content: flex-end; }
+.swatch { width: 44px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
+.sched-row .field { flex: 0 1 auto; }
 
 /* Animation previews: looping versions of the overlay effects */
 .fx-shake { animation: shake .09s linear infinite; }
@@ -312,6 +314,60 @@ select.field { cursor: pointer; }
         <input id="set-streamlabs" class="field" type="password" placeholder="Remote Control token" autocomplete="off" spellcheck="false">
       </div>
       <p id="streamlabs-status" role="status"></p>
+    </section>
+    <section aria-labelledby="scr-h">
+      <h3 id="scr-h">Stream screens</h3>
+      <p>Starting soon, Be right back, Ending soon, Offline and a top bar with your latest supporters. Add this browser
+        source (1920×1080) to one Streamlabs scene, then add it to your other scenes with <b>Add Existing Source</b> so they all
+        share it. Turn off <b>Shutdown source when not visible</b> and <b>Refresh browser when scene becomes active</b>, and set
+        the Streamlabs scene transition to <b>Cut</b>: the mascot does the transition.</p>
+      <div class="row">
+        <label for="screens-url">Browser source</label>
+        <input id="screens-url" class="field" readonly>
+        <button type="button" class="ghost" data-copy="screens-url">Copy</button>
+      </div>
+      <p>Which screen each Streamlabs scene shows:</p>
+      <div id="screen-map" style="display: flex; flex-direction: column; gap: 8px"></div>
+      <div class="row">
+        <label>Show now</label>
+        <div id="screen-now" class="row" style="gap: 8px; flex: 1" role="group" aria-label="Show a screen now"></div>
+      </div>
+      <p id="screens-status" role="status"></p>
+      <div class="row">
+        <label for="set-transition">Transition</label>
+        <input id="set-transition" class="field" type="number" min="0.5" max="6" step="0.1" style="flex: 0 0 90px">
+        <p>seconds</p>
+      </div>
+      <div class="row">
+        <label for="set-ending">Ending soon timer</label>
+        <input id="set-ending" class="field" type="number" min="0" max="120" step="1" style="flex: 0 0 90px">
+        <p>minutes, 0 hides the timer</p>
+      </div>
+      <div class="row">
+        <label>Colours</label>
+        <input type="color" class="swatch" id="col-ground" title="Ground" aria-label="Ground colour">
+        <input type="color" class="swatch" id="col-night" title="Night (Offline)" aria-label="Night colour">
+        <input type="color" class="swatch" id="col-accent" title="Accent" aria-label="Accent colour">
+        <input type="color" class="swatch" id="col-glow" title="Glow" aria-label="Glow colour">
+        <button type="button" class="ghost" id="col-reset">Reset</button>
+      </div>
+      <div class="row">
+        <label>Top bar shows</label>
+        <label class="check"><input type="checkbox" data-bar="cheer"> Cheers</label>
+        <label class="check"><input type="checkbox" data-bar="sub"> Subs</label>
+        <label class="check"><input type="checkbox" data-bar="follow"> Follows</label>
+        <label class="check"><input type="checkbox" data-bar="donation"> Donations</label>
+      </div>
+      <p>The top bar gets its names from the Streamlabs Socket API. On streamlabs.com open <b>Settings, API Settings,
+        API Tokens</b> and copy <b>Your Socket API Token</b>. It keeps the last of each, also after a restart.</p>
+      <div class="row">
+        <label for="set-socket">Socket token</label>
+        <input id="set-socket" class="field" type="password" placeholder="Socket API token" autocomplete="off" spellcheck="false">
+      </div>
+      <p id="socket-status" role="status"></p>
+      <p>Offline shows your next three streams. Even and odd weeks follow ISO week numbers; this is <b id="iso-week"></b>.</p>
+      <div id="schedule" style="display: flex; flex-direction: column; gap: 8px"></div>
+      <div class="row"><button type="button" class="ghost" id="sched-add">Add a stream</button></div>
     </section>
     <section aria-labelledby="cd-h">
       <h3 id="cd-h">Cooldowns</h3>
@@ -668,7 +724,104 @@ function renderSettings() {
   $("link-random").value = `${base}random?token=${settings.token}`;
   $("link-one").value = `${base}EMOTE?token=${settings.token}`;
   $("link-example").textContent = emotes[0] ? emotes[0].filename : "angry.png";
+  renderScreens();
 }
+
+// Stream screens
+const SCREENS = { "": "Nothing", starting: "Starting soon", brb: "Be right back", ending: "Ending soon", offline: "Offline", bar: "Top bar" };
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DEFAULT_COLORS = { ground: "#002ec1", night: "#170736", accent: "#f80af8", glow: "#01c9fd" };
+let sceneList = [];
+function isoWeek(d) {  // ISO 8601: the week with the year's first Thursday is week 1
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+  return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+}
+function renderScreens() {
+  const map = settings.scene_map || {};
+  $("screen-map").replaceChildren(...(sceneList.length ? sceneList.map((sc) => {
+    const row = document.createElement("div"), label = document.createElement("label"), select = document.createElement("select");
+    row.className = "row";
+    label.textContent = sc.name;
+    label.htmlFor = select.id = "map-" + sc.id;
+    select.className = "field";
+    select.append(...Object.entries(SCREENS).map(([v, t]) => new Option(t, v)));
+    select.value = map[sc.id] || "";
+    select.onchange = () => {
+      const next = { ...settings.scene_map };
+      if (select.value) next[sc.id] = select.value; else delete next[sc.id];
+      saveSetting({ scene_map: next });
+    };
+    row.append(label, select);
+    return row;
+  }) : [Object.assign(document.createElement("p"), { textContent: "Connect Streamlabs scenes above to choose a screen per scene. Until then, use Show now." })]));
+  $("set-transition").value = settings.transition_seconds;
+  $("set-ending").value = settings.ending_minutes;
+  for (const k of Object.keys(DEFAULT_COLORS)) $("col-" + k).value = settings.colors[k];
+  document.querySelectorAll("[data-bar]").forEach((c) => (c.checked = settings.bar_items[c.dataset.bar]));
+  $("set-socket").value = settings.socket_token;
+  const week = isoWeek(new Date());
+  $("iso-week").textContent = `week ${week} (${week % 2 ? "odd" : "even"})`;
+  $("schedule").replaceChildren(...settings.schedule.map((entry, i) => {
+    const row = document.createElement("div");
+    row.className = "row sched-row";
+    const day = document.createElement("select"), time = document.createElement("input"), weeks = document.createElement("select");
+    day.className = time.className = weeks.className = "field";
+    day.setAttribute("aria-label", "Day");
+    time.setAttribute("aria-label", "Start time");
+    weeks.setAttribute("aria-label", "Which weeks");
+    day.append(...DAY_NAMES.map((d, n) => new Option(d, n)));
+    day.value = entry.day;
+    time.type = "time";
+    time.value = entry.time;
+    weeks.append(new Option("Every week", "every"), new Option("Even weeks", "even"), new Option("Odd weeks", "odd"));
+    weeks.value = entry.weeks;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "ghost";
+    remove.textContent = "Remove";
+    remove.onclick = () => saveSetting({ schedule: settings.schedule.filter((_, n) => n !== i) });
+    day.onchange = time.onchange = weeks.onchange = () => {
+      if (!time.value) return;  // half-typed time: wait for a full one
+      const next = settings.schedule.map((e) => ({ ...e }));
+      next[i] = { day: Number(day.value), time: time.value, weeks: weeks.value };
+      saveSetting({ schedule: next });
+    };
+    row.append(day, time, weeks, remove);
+    return row;
+  }));
+}
+function renderScreenNow(current) {
+  const box = $("screen-now");
+  if (!box.children.length) {
+    box.append(...Object.entries(SCREENS).map(([v, t]) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.dataset.screen = v || "none";
+      chip.textContent = t;
+      chip.onclick = async () => {
+        try {
+          const r = await api("POST", "/screen/" + chip.dataset.screen);
+          if (!r.screens) hint("Shown, but no stream screens source is open. Add it in Streamlabs.", true);
+          pollOverlay();
+        } catch (err) { alert(err.message); }
+      };
+      return chip;
+    }));
+  }
+  [...box.children].forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.screen === current)));
+}
+$("set-transition").onchange = () => saveSetting({ transition_seconds: Number($("set-transition").value) });
+$("set-ending").onchange = () => saveSetting({ ending_minutes: Number($("set-ending").value) });
+for (const k of Object.keys(DEFAULT_COLORS)) $("col-" + k).onchange = () => saveSetting({ colors: { ...settings.colors, [k]: $("col-" + k).value } });
+$("col-reset").onclick = () => saveSetting({ colors: DEFAULT_COLORS });
+document.querySelectorAll("[data-bar]").forEach((c) => (c.onchange = () => saveSetting({ bar_items: { ...settings.bar_items, [c.dataset.bar]: c.checked } })));
+$("set-socket").onchange = async () => {
+  await saveSetting({ socket_token: $("set-socket").value.trim() });
+  setTimeout(pollOverlay, 1500);
+};
+$("sched-add").onclick = () => saveSetting({ schedule: [...settings.schedule, { day: 0, time: "19:00", weeks: "every" }] });
 $("open-settings").onclick = async () => {
   settings = await api("GET", "/settings");
   renderSettings();
@@ -745,6 +898,11 @@ async function loadScenes() {
   const key = JSON.stringify(s);
   if (key === scenesKey) return;  // redraw only on change, so keyboard focus survives the polling
   scenesKey = key;
+  const names = JSON.stringify(s.scenes);
+  if (names !== JSON.stringify(sceneList)) {
+    sceneList = s.scenes;
+    if ($("settings").open) renderScreens();  // scene list changed while the dialog is open
+  }
   $("scenes").hidden = s.status === "off";
   $("scenes").replaceChildren(...(s.scenes.length ? s.scenes.map((x) => {
     const chip = document.createElement("button");
@@ -774,6 +932,10 @@ async function pollOverlay() {
     }
     $("hotkey-status").textContent = info.hotkeys;
     $("streamlabs-status").textContent = info.streamlabs === "off" ? "Scene switching is off." : info.streamlabs;
+    $("screens-url").value = info.screens_url;
+    $("screens-status").textContent = info.screens ? "Stream screens source connected." : "No stream screens source open.";
+    $("socket-status").textContent = info.socket === "off" ? "Top bar names don't update (no socket token)." : `Socket API: ${info.socket}`;
+    renderScreenNow(info.screen);
     loadScenes().catch(() => {});  // a scene hiccup must not blank the other status lines
     $("remote-status").textContent = info.remote === "off" ? "" : info.remote;
     $("chat-status").textContent = info.chat === "off" ? "Chat commands are off." : `Chat: ${info.chat}`;

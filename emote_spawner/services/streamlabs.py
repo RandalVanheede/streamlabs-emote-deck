@@ -16,14 +16,25 @@ class StreamlabsError(Exception):
 
 
 class Streamlabs:
-    def __init__(self):
+    def __init__(self, on_change=lambda: None):
         self.scenes: list[dict] = []  # [{"id", "name"}]
-        self.active: str | None = None
+        self._active: str | None = None
+        self._on_change = on_change  # called on the server loop whenever the active scene changes
         self.status = "off"
         self._ws = None  # set while connected and ready
         self._pending: dict[int, asyncio.Future] = {}
         self._ids = itertools.count(1)
         self._refresh_task: asyncio.Task | None = None
+
+    @property
+    def active(self) -> str | None:
+        return self._active
+
+    @active.setter
+    def active(self, scene_id: str | None):
+        if scene_id != self._active:
+            self._active = scene_id
+            self._on_change()
 
     async def run(self, url: str, token: str):
         """Connect with the Remote Control token and keep the scene list current. Reconnects until cancelled."""

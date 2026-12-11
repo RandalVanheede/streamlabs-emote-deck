@@ -154,11 +154,81 @@ def fake_streamlabs():
     return state["port"], received, push
 
 
+def fake_socket_api():
+    """Streamlabs Socket API (Socket.IO v2 / Engine.IO 3): handshake, then one cheer, sub, follow and donation
+    (plus noise the app must ignore). Only token "sock" gets in; the client must ping."""
+    seen, ready, loop, state = [], threading.Event(), asyncio.new_event_loop(), {}
+
+    async def handler(ws):
+        query = ws.request.path.split("?", 1)[1]
+        seen.append(query)
+        if "token=sock" not in query.split("&") or "EIO=3" not in query.split("&"):
+            await ws.close()
+            return
+        await ws.send('0{"sid":"x","upgrades":[],"pingInterval":200,"pingTimeout":5000}')
+        await ws.send("40")
+        for event in (
+            {"type": "bits", "for": "twitch_account", "message": [{"name": "pixelpanda", "amount": "500"}]},
+            {"type": "subscription", "for": "twitch_account", "message": [{"name": "mossy_frog", "months": 3, "sub_plan": "1000"}]},
+            {"type": "follow", "for": "twitch_account", "message": [{"name": "first"}, {"name": "<b>starlight</b>"}]},
+            {"type": "donation", "message": [{"name": "cozycat", "amount": "5", "formatted_amount": "€5.00"}]},
+            {"type": "follow", "for": "youtube_account", "message": [{"name": "not twitch"}]},
+            {"type": "raid", "for": "twitch_account", "message": [{"name": "raider", "raiders": 9}]},
+        ):
+            await ws.send("42" + json.dumps(["event", event]))
+        await ws.send("42not json")
+        try:
+            async for message in ws:
+                seen.append(message)
+        except websockets.ConnectionClosed:  # the app drops the connection when the token is cleared
+            pass
+
+    async def serve():
+        async with websockets.asyncio.server.serve(handler, "127.0.0.1", 0) as srv:
+            state["port"] = srv.sockets[0].getsockname()[1]
+            ready.set()
+            await asyncio.Future()
+
+    threading.Thread(target=loop.run_until_complete, args=(serve(),), daemon=True).start()
+    ready.wait(5)
+    return f"ws://127.0.0.1:{state['port']}/socket.io/", seen
+
+
+def check_screen_logic():
+    from datetime import datetime
+    from emote_spawner.services.screens import parse_event, upcoming
+    plan = [{"day": 0, "time": "19:00", "weeks": "every"}, {"day": 2, "time": "19:00", "weeks": "even"},
+            {"day": 5, "time": "15:00", "weeks": "odd"}]
+    now = datetime(2026, 12, 14, 20, 0)  # Monday of ISO week 51 (odd), after that day's stream
+    assert now.weekday() == 0 and now.isocalendar()[1] == 51
+    got = upcoming(plan, now)
+    assert got == [{"day": "Sat", "date": "19 Dec", "time": "15:00"}, {"day": "Mon", "date": "21 Dec", "time": "19:00"},
+                   {"day": "Wed", "date": "23 Dec", "time": "19:00"}], got  # Wed 16 Dec is in an odd week: skipped
+    assert upcoming(plan, datetime(2026, 12, 14, 18, 59))[0] == {"day": "Mon", "date": "14 Dec", "time": "19:00"}
+    assert upcoming([], now) == []
+    # 2026 has 53 ISO weeks: after even week 52 the next even week is week 2 of 2027, three weeks on
+    assert upcoming([{"day": 0, "time": "19:00", "weeks": "even"}], datetime(2026, 12, 22, 12, 0)) \
+        == [{"day": "Mon", "date": "11 Jan", "time": "19:00"}]
+    assert parse_event({"type": "follow", "for": "twitch_account", "message": [{"name": "t", "isTest": True}]}) == []  # test alerts
+    assert parse_event({"type": "bits", "for": "twitch_account", "message": [{"name": "a", "amount": "1"}]}) == [("cheer", {"name": "a", "detail": "1 bit"})]
+    assert parse_event({"type": "subscription", "for": "twitch_account", "message": [{"name": "b", "months": 1, "sub_plan": "Prime"}]}) \
+        == [("sub", {"name": "b", "detail": "Prime"})]
+    assert parse_event({"type": "donation", "for": "streamlabs", "message": [{"name": "c", "amount": "3"}]}) == [("donation", {"name": "c", "detail": "3"})]
+    for junk in (None, [], {"type": "follow"}, {"type": "follow", "for": "twitch_account", "message": "x"},
+                 {"type": "follow", "for": "twitch_account", "message": [None, {"name": ""}, {"amount": 2}]},
+                 {"type": "donation", "for": "youtube_account", "message": [{"name": "d"}]}):
+        assert parse_event(junk) == [], junk
+    long = parse_event({"type": "follow", "for": "twitch_account", "message": [{"name": "x" * 99}]})
+    assert len(long[0][1]["name"]) == 40  # fits the settings validator
+
+
 def main():
+    check_screen_logic()
     lib = Path(tempfile.mkdtemp())
     irc_port, irc_received = fake_twitch_chat()
     oauth_url, oauth_polls = fake_twitch_oauth()
     sl_port, sl_received, sl_push = fake_streamlabs()
+    socket_url, socket_seen = fake_socket_api()
 
     class Cfg:
         library_dir, host, port = lib, "127.0.0.1", 8799
@@ -166,6 +236,7 @@ def main():
         irc = ("127.0.0.1", irc_port, False)
         twitch_client_id, twitch_oauth = "cid", oauth_url
         streamlabs_url = f"ws://127.0.0.1:{sl_port}"
+        streamlabs_socket_url = socket_url
 
     server = HTTPServerManager(Cfg)
     assert server.start(), "server did not start"
@@ -451,6 +522,67 @@ def main():
     assert remote("POST", "/api/scenes/s2", cookie=key)[0] == 403  # needs the X-Remote header
     assert remote("POST", "/api/scenes/s2", headers={"X-Remote": "1"}, cookie=key)[0] == 200
     assert call("GET", "/api/scenes")["active"] == "s2" and remote("POST", "/api/scenes/nope", headers={"X-Remote": "1"}, cookie=key)[0] == 409
+
+    # Stream screens: the page is served, and its state follows the Streamlabs scene through the scene map
+    page = urllib.request.urlopen(base + "/screens").read().decode()
+    assert all(f'data-id="{s}"' in page for s in ("starting", "brb", "ending", "offline", "bar")), "screen missing from screens.html"
+    screen_states = []
+
+    def listen_screens():
+        with urllib.request.urlopen(base + "/screen-events", timeout=10) as r:
+            for line in r:
+                if line.startswith(b"data:") and line[5:].strip().startswith(b"{"):
+                    screen_states.append(json.loads(line[5:]))
+                    if screen_states[-1]["recent"].get("donation"):  # the last thing checked: disconnect
+                        return
+
+    threading.Thread(target=listen_screens, daemon=True).start()
+    assert wait_for(lambda: screen_states and call("GET", "/api/info")["screens"] == 1)
+    assert screen_states[0]["screen"] == "none" and screen_states[0]["bar"] == ["cheer", "sub", "follow", "donation"], screen_states[0]
+    patch_settings({"scene_map": {"s1": "brb", "s2": "bar"}, "schedule": [{"day": 5, "time": "15:00", "weeks": "odd"}],
+                    "bar_items": {"cheer": True, "sub": True, "follow": True, "donation": False}, "ending_minutes": 10})
+    assert wait_for(lambda: screen_states[-1]["screen"] == "bar")  # Streamlabs is on s2
+    last = screen_states[-1]
+    assert last["bar"] == ["cheer", "sub", "follow"] and last["ending_total"] == 600, last
+    assert last["upcoming"] and all(u["day"] == "Sat" and u["time"] == "15:00" for u in last["upcoming"]), last  # any date: uses today
+    sl_push({"resourceId": "ScenesService.sceneSwitched", "data": {"id": "s1", "name": "Intro"}})
+    assert wait_for(lambda: screen_states[-1]["screen"] == "brb") and call("GET", "/api/info")["screen"] == "brb"
+    assert call("POST", "/api/screen/ending")["screen"] == "ending"  # "Show now" in the deck
+    assert wait_for(lambda: screen_states[-1]["screen"] == "ending")
+    time.sleep(1.1)
+    assert 590 < call("GET", "/screen-state", deck=False)["ending_left"] < 599.5  # counts down from when it came up
+    assert status("POST", "/api/screen/party") == 404 and status("POST", "/api/screen/brb", deck=False) == 403
+    sl_push({"resourceId": "ScenesService.sceneSwitched", "data": {"id": "s9", "name": "Unmapped"}})
+    assert wait_for(lambda: screen_states[-1]["screen"] == "none")
+    for bad in ({"scene_map": {"s1": "party"}}, {"scene_map": []}, {"transition_seconds": 0}, {"transition_seconds": 7},
+                {"ending_minutes": 2.5}, {"ending_minutes": -1}, {"colors": {"ground": "#002ec1"}},
+                {"colors": {"ground": "red", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}},
+                {"bar_items": {"cheer": True}}, {"bar_items": {"cheer": 1, "sub": True, "follow": True, "donation": True}},
+                {"schedule": [{"day": 7, "time": "19:00", "weeks": "every"}]}, {"schedule": [{"day": 1, "time": "24:00", "weeks": "every"}]},
+                {"schedule": [{"day": 1, "time": "9:00", "weeks": "every"}]}, {"schedule": [{"day": 1, "time": "19:00", "weeks": "sometimes"}]},
+                {"schedule": [{"day": 1, "time": "19:00", "weeks": "every", "x": 1}]}, {"socket_token": "has space"},
+                {"recent": {"cheer": {"name": "x" * 41, "detail": ""}}}, {"recent": {"raid": {"name": "x", "detail": ""}}}):
+        assert status("PATCH", "/api/settings", body=json.dumps(bad).encode(), headers={"Content-Type": "application/json"}) == 400, bad
+    colors = {"ground": "#112233", "night": "#000000", "accent": "#FF00FF", "glow": "#00ffff"}
+    assert patch_settings({"colors": colors, "transition_seconds": 3.5})["colors"] == colors
+    assert wait_for(lambda: screen_states[-1]["colors"] == colors and screen_states[-1]["transition"] == 3.5)
+
+    # Top bar: the Socket API fills in the latest supporters (kept in settings.json, so they survive a restart)
+    assert call("GET", "/api/info")["socket"] == "off"
+    patch_settings({"socket_token": "wrong"})
+    assert wait_for(lambda: call("GET", "/api/info")["socket"].startswith("Can't reach")), call("GET", "/api/info")
+    patch_settings({"socket_token": "sock"})
+    want = {"cheer": {"name": "pixelpanda", "detail": "500 bits"}, "sub": {"name": "mossy_frog", "detail": "tier 1, 3 months"},
+            "follow": {"name": "<b>starlight</b>", "detail": ""}, "donation": {"name": "cozycat", "detail": "€5.00"}}
+    assert wait_for(lambda: call("GET", "/api/settings")["recent"] == want), call("GET", "/api/settings")["recent"]
+    assert call("GET", "/api/info")["socket"] == "Connected"
+    assert wait_for(lambda: screen_states[-1]["recent"] == want)
+    assert wait_for(lambda: "2" in socket_seen), socket_seen  # Engine.IO 3: the client keeps the connection alive
+    assert 'querySelector("b").textContent = r ? r.name' in page  # viewer names go in as text, never as markup
+    patch_settings({"socket_token": ""})
+    assert call("GET", "/api/info")["socket"] == "off"
+    patch_settings({"scene_map": {}, "colors": {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}})
+
     patch_settings({"streamlabs_token": ""})
     assert call("GET", "/api/scenes")["status"] == "off" and status("POST", "/api/scenes/s2") == 409
 

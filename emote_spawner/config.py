@@ -27,6 +27,7 @@ def get_config():
         remote_host = "0.0.0.0"  # phone remote: only listens while switched on in Settings
         remote_port = 8766
         streamlabs_url = "ws://127.0.0.1:59650/api/websocket"  # Streamlabs Desktop's Remote Control (raw WebSocket of its SockJS API)
+        streamlabs_socket_url = "wss://sockets.streamlabs.com/socket.io/"  # Streamlabs Socket API: cheers, subs, follows, donations
         # Public client ID of the app registered on dev.twitch.tv (client type "Public": no secret ships with the app)
         twitch_client_id = os.getenv("EMOTE_DECK_TWITCH_CLIENT_ID", "6setycqzeuakcl2my6pb4kvz02hxem")
         update_repo = "RandalVanheede/streamlabs-emote-deck"  # its GitHub releases are the app's updates

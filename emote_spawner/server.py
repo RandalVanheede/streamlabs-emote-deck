@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 from contextlib import asynccontextmanager
@@ -24,14 +25,18 @@ from emote_spawner import __version__
 from emote_spawner.services import updater
 from emote_spawner.services.chat import TWITCH_IRC, run_chat
 from emote_spawner.services.library import (
-    ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, COLORS, POSITIONS, MAX_FILE_SIZE_MB, Library, LibraryError,
+    ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, BAR_ITEMS, COLORS, POSITIONS, MAX_FILE_SIZE_MB, SCREENS, Library, LibraryError,
 )
+from emote_spawner.services.screens import StreamlabsSocket, upcoming
 from emote_spawner.services.streamlabs import Streamlabs
 from emote_spawner.services.twitch import OAUTH, TwitchAccount, TwitchAuthError
 
 LIST_COOLDOWN = 60  # seconds between two "!emotes" answers, so viewers can't make the app spam chat
 DECK_HTML = Path(__file__).parent / "ui" / "deck.html"
 REMOTE_HTML = Path(__file__).parent / "ui" / "remote.html"
+SCREENS_HTML = Path(__file__).parent / "ui" / "screens.html"
+SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "schedule", "bar_items", "recent")
+SOCKET_URL = "wss://sockets.streamlabs.com/socket.io/"  # Streamlabs Socket API (latest cheer, sub, follow, donation)
 APP_ICON = Path(__file__).parent / "ui" / "icon.png"  # inside the package so --collect-data bundles it
 MANIFEST = {
     "name": "Emote Deck remote", "short_name": "Emotes", "start_url": "/", "display": "fullscreen",
@@ -218,8 +223,13 @@ class HTTPServerManager:
         self.port = config.port
         self._clients: set[asyncio.Queue] = set()
         self._chat_task: asyncio.Task | None = None
-        self.streamlabs = Streamlabs()
+        self.streamlabs = Streamlabs(self._on_scene_change)
         self._streamlabs_task: asyncio.Task | None = None
+        self._screen_clients: set[asyncio.Queue] = set()
+        self.screen = "none"  # what the stream screens show: one of SCREENS, or "none"
+        self._screen_since = time.time()  # the Ending soon timer counts from here
+        self.socket = StreamlabsSocket()
+        self._socket_task: asyncio.Task | None = None
         self._remote_server: uvicorn.Server | None = None
         self._remote_task: asyncio.Task | None = None
         self._remote_lock = asyncio.Lock()  # two quick on/off toggles must not interleave
@@ -251,13 +261,14 @@ class HTTPServerManager:
             self._loop = asyncio.get_running_loop()
             self._restart_chat()
             self._restart_streamlabs()
+            self._restart_socket()
             await self._restart_remote()
             auto_list = asyncio.create_task(self._auto_post_list())
             if getattr(self.config, "can_update", False) and __version__ != "dev":
                 asyncio.create_task(self._check_update())
             yield
             auto_list.cancel()
-            for task in (self._chat_task, self._login_task, self._streamlabs_task):
+            for task in (self._chat_task, self._login_task, self._streamlabs_task, self._socket_task):
                 if task:
                     task.cancel()
             await self._stop_remote()
@@ -297,10 +308,12 @@ class HTTPServerManager:
         async def overlay():
             return OVERLAY_HTML
 
-        @app.get("/events")
-        async def events(request: Request):
+        def event_stream(request: Request, clients: set, first: dict | None = None):
+            """Server-sent events: a "hello" with the boot id (overlays reload after an app restart), then each message."""
             queue: asyncio.Queue = asyncio.Queue()
-            self._clients.add(queue)
+            clients.add(queue)
+            if first is not None:
+                queue.put_nowait(first)
 
             async def stream():
                 yield f"event: hello\ndata: {self._boot_id}\n\n"
@@ -311,9 +324,26 @@ class HTTPServerManager:
                         except asyncio.TimeoutError:
                             yield ": ping\n\n"  # keep-alive; also lets us notice disconnects
                 finally:
-                    self._clients.discard(queue)
+                    clients.discard(queue)
 
             return StreamingResponse(stream(), media_type="text/event-stream")
+
+        @app.get("/events")
+        async def events(request: Request):
+            return event_stream(request, self._clients)
+
+        # Stream screens (Starting soon, BRB, Ending soon, Offline, top bar): one shared Browser Source
+        @app.get("/screens", include_in_schema=False)
+        async def screens_page():
+            return FileResponse(SCREENS_HTML, headers={"Cache-Control": "no-cache"})
+
+        @app.get("/screen-events")
+        async def screen_events(request: Request):
+            return event_stream(request, self._screen_clients, self.screen_state())
+
+        @app.get("/screen-state")
+        async def screen_state():
+            return self.screen_state()
 
         @app.get("/", include_in_schema=False)
         async def deck():
@@ -351,6 +381,7 @@ class HTTPServerManager:
         @api.get("/info")
         async def info():
             return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS, "colors": COLORS, "positions": POSITIONS,
+                    "screens_url": f"{self.base_url}/screens", "screens": len(self._screen_clients), "screen": self.screen, "socket": self.socket.status,
                     "chat": self.chat_status, "streamlabs": self.streamlabs.status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
                     "hotkeys": self.hotkey_status, "remote": self.remote_status,
                     "version": __version__, "update": self.update and self.update["version"]}
@@ -373,7 +404,21 @@ class HTTPServerManager:
                 self._restart_streamlabs()
             if result["remote_enabled"] != old["remote_enabled"]:
                 await self._restart_remote()
+            if result["socket_token"] != old["socket_token"]:
+                self._restart_socket()
+            if result["scene_map"] != old["scene_map"]:
+                self._on_scene_change()  # the current Streamlabs scene may show another screen now
+            if any(result[k] != old[k] for k in SCREEN_SETTINGS):
+                self._push_screens()
             return result
+
+        @api.post("/screen/{screen}")
+        async def show_screen(screen: str):
+            """Show a screen right now (the next Streamlabs scene switch takes over again)."""
+            if screen not in (*SCREENS, "none"):
+                raise HTTPException(status_code=404, detail="Unknown screen")
+            self._set_screen(screen)
+            return {"screen": self.screen, "screens": len(self._screen_clients)}
 
         @api.post("/settings/token")
         async def new_token():
@@ -624,10 +669,57 @@ class HTTPServerManager:
         if self._streamlabs_task:
             self._streamlabs_task.cancel()
             self._streamlabs_task = None
-        self.streamlabs = Streamlabs()
+        self.streamlabs = Streamlabs(self._on_scene_change)
         token = self.library.app_settings()["streamlabs_token"]
         if token:
             self._streamlabs_task = asyncio.create_task(self.streamlabs.run(self.config.streamlabs_url, token))
+
+    def _restart_socket(self):
+        """(Re)connect to the Streamlabs Socket API from the token setting. Runs on the server loop."""
+        if self._socket_task:
+            self._socket_task.cancel()
+            self._socket_task = None
+        self.socket = StreamlabsSocket()
+        token = self.library.app_settings()["socket_token"]
+        if token:
+            url = getattr(self.config, "streamlabs_socket_url", SOCKET_URL)
+            self._socket_task = asyncio.create_task(self.socket.run(url, token, self._on_supporter))
+
+    def _on_supporter(self, item: str, info: dict):
+        """A cheer, sub, follow or donation came in: remember it (survives restarts) and update the top bar."""
+        recent = self.library.app_settings()["recent"]
+        recent[item] = info
+        self.library.update_app_settings({"recent": recent})
+        self._push_screens()
+
+    def _on_scene_change(self):
+        """Streamlabs switched scenes (or the scene map changed): show the screen mapped to that scene.
+        While Streamlabs is disconnected (no active scene) the screens keep what they show."""
+        active = self.streamlabs.active
+        if active is not None:
+            self._set_screen(self.library.app_settings()["scene_map"].get(active, "none"))
+
+    def _set_screen(self, screen: str):
+        if screen != self.screen:
+            self.screen, self._screen_since = screen, time.time()
+        self._push_screens()
+
+    def screen_state(self) -> dict:
+        """Everything the stream screens page shows; sent on connect and after every change."""
+        cfg = self.library.app_settings()
+        total = cfg["ending_minutes"] * 60
+        left = max(0.0, total - (time.time() - self._screen_since)) if self.screen == "ending" else total
+        return {"screen": self.screen, "transition": cfg["transition_seconds"], "colors": cfg["colors"],
+                "ending_total": total, "ending_left": round(left, 1),
+                "upcoming": upcoming(cfg["schedule"], datetime.now()),
+                "bar": [item for item in BAR_ITEMS if cfg["bar_items"][item]], "recent": cfg["recent"]}
+
+    def _push_screens(self):
+        """Send the current state to every open stream screens page. Must run on the server loop."""
+        if self._screen_clients:
+            state = self.screen_state()
+            for queue in self._screen_clients:
+                queue.put_nowait(state)
 
     def scene_state(self) -> dict:
         sl = self.streamlabs
