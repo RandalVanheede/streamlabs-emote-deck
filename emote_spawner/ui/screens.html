@@ -43,7 +43,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
   box-shadow: 0 0 .9vw var(--pink), inset 0 .3vw .5vw rgba(0,0,40,.5); }
 .bar i { display: block; height: 100%; border-radius: 2vw; transform-origin: left; transition: transform 1s linear;
   background: linear-gradient(var(--soft), var(--pink) 55%, var(--pink-dark)); }
-.timer b { font-weight: 700; font-size: 2.6vw; font-variant-numeric: tabular-nums; text-shadow: 0 0 1vw var(--pink); }
 .sched { display: flex; gap: 1.1vw; flex-wrap: wrap; }
 .sched span { font-weight: 600; font-size: 1.7vw; line-height: 1; border: .25vw solid var(--cyan); border-radius: 5vw; padding: .9vw 1.5vw;
   box-shadow: 0 0 .7vw var(--cyan); background: linear-gradient(rgba(255,255,255,.12), rgba(255,255,255,0)); }
@@ -335,7 +334,6 @@ function tick() {
   $("timer").hidden = !endTotal;
   if (!endTotal) return;
   const left = Math.max(0, Math.round((endAt - Date.now()) / 1000));
-  $("left").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   $("drain").style.transform = `scaleX(${left / endTotal})`;
 }
 setInterval(tick, 1000);
