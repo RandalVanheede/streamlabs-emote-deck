@@ -211,6 +211,7 @@ select.field { cursor: pointer; }
         <span style="padding: 9px 4px 9px 12px; border-radius: 10px 0 0 10px; background: var(--well); color: var(--muted); font-size: 13px">!</span>
         <input id="cmd" class="field" style="border-radius: 0 10px 10px 0; padding-left: 2px" maxlength="25" autocomplete="off" spellcheck="false">
       </div>
+      <label class="check" style="min-width: 0; margin-top: 8px"><input type="checkbox" id="e-chat"> Chat can use it</label>
     </section>
     <section aria-labelledby="anim-h">
       <h3 id="anim-h">Motion</h3>
@@ -344,6 +345,33 @@ select.field { cursor: pointer; }
         <p>minutes, 0 hides the timer</p>
       </div>
       <div class="row">
+        <label>Transition character</label>
+        <img id="puller-preview" alt="Your transition image" hidden
+             style="height: 56px; border-radius: 6px; background: repeating-conic-gradient(#888 0 25%, #ccc 0 50%) 0 0 / 14px 14px">
+        <button type="button" class="ghost" id="puller-upload">Upload image…</button>
+        <label class="check"><input type="checkbox" id="puller-cutout" checked> Remove background</label>
+        <button type="button" class="ghost" id="puller-reset">Use built-in mascot</button>
+      </div>
+      <p id="puller-status" role="status"></p>
+      <div class="row">
+        <label for="set-puller-size">Character size</label>
+        <input id="set-puller-size" class="field" type="number" min="5" max="60" step="0.5" style="flex: 0 0 90px">
+        <p>% of the screen width</p>
+      </div>
+      <div class="row">
+        <label for="set-puller-x">Character left</label>
+        <input id="set-puller-x" class="field" type="number" min="0" max="100" step="0.5" style="flex: 0 0 90px">
+        <p>% from the left edge</p>
+      </div>
+      <div class="row">
+        <label for="set-puller-y">Character down</label>
+        <input id="set-puller-y" class="field" type="number" min="-40" max="40" step="0.5" style="flex: 0 0 90px">
+        <p>below the rail, negative moves it up</p>
+      </div>
+      <p>Upload a GIF (or PNG) to pull the next screen down instead of the built-in mascot. Remove background makes the colour
+        around it see-through; untick it for an image that is already transparent. Left is where its middle sits.
+        Size, left and down only apply to your own image.</p>
+      <div class="row">
         <label>Colours</label>
         <input type="color" class="swatch" id="col-ground" title="Ground" aria-label="Ground colour">
         <input type="color" class="swatch" id="col-night" title="Night (Offline)" aria-label="Night colour">
@@ -431,6 +459,7 @@ select.field { cursor: pointer; }
   </form>
 </dialog>
 
+<input type="file" id="pick-puller" accept=".png,.gif,.jpg,.jpeg,.webp" hidden>
 <input type="file" id="pick-images" accept=".png,.gif,.jpg,.jpeg,.webp" multiple hidden>
 <input type="file" id="pick-sound" accept=".mp3,.wav,.ogg" hidden>
 
@@ -548,6 +577,8 @@ function renderInspector() {
     };
   }
   $("cmd").value = e.command;
+  $("e-chat").checked = e.chat;
+  $("cmd").disabled = !e.chat;
   $("vol").value = e.volume;
   $("vol").disabled = !e.sound;
   $("vol-out").textContent = e.volume + "%";
@@ -639,6 +670,7 @@ $("play").onclick = () => {
 $("vol").oninput = () => ($("vol-out").textContent = $("vol").value + "%");
 $("vol").onchange = () => update({ volume: Number($("vol").value) });
 $("cmd").onchange = () => update({ command: $("cmd").value.trim() });
+$("e-chat").onchange = () => update({ chat: $("e-chat").checked });
 const numberOrNull = (input) => (input.value.trim() === "" ? null : Number(input.value));  // empty = app-wide default
 $("e-speed").oninput = () => ($("e-speed-out").textContent = $("e-speed").value + "×");
 $("e-speed").onchange = () => update({ speed: Number($("e-speed").value) });
@@ -757,6 +789,14 @@ function renderScreens() {
   }) : [Object.assign(document.createElement("p"), { textContent: "Connect Streamlabs scenes above to choose a screen per scene. Until then, use Show now." })]));
   $("set-transition").value = settings.transition_seconds;
   $("set-ending").value = settings.ending_minutes;
+  const p = settings.puller;
+  $("puller-preview").hidden = !p.image;
+  if (p.image) $("puller-preview").src = "/screens/character/" + enc(p.image);
+  $("puller-reset").hidden = !p.image;
+  if (!$("puller-upload").disabled) $("puller-status").textContent = p.image ? "" : "Using the built-in mascot.";
+  $("set-puller-size").value = p.size;
+  $("set-puller-x").value = p.x;
+  $("set-puller-y").value = p.y;
   for (const k of Object.keys(DEFAULT_COLORS)) $("col-" + k).value = settings.colors[k];
   document.querySelectorAll("[data-bar]").forEach((c) => (c.checked = settings.bar_items[c.dataset.bar]));
   $("set-socket").value = settings.socket_token;
@@ -814,6 +854,23 @@ function renderScreenNow(current) {
 }
 $("set-transition").onchange = () => saveSetting({ transition_seconds: Number($("set-transition").value) });
 $("set-ending").onchange = () => saveSetting({ ending_minutes: Number($("set-ending").value) });
+$("puller-upload").onclick = () => $("pick-puller").click();
+$("puller-reset").onclick = () => saveSetting({ puller: { ...settings.puller, image: "" } });
+$("pick-puller").onchange = async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file) return;
+  $("puller-upload").disabled = true;
+  $("puller-status").textContent = "Processing…";
+  let error = "";
+  try { settings = await api("POST", `/screens/character?filename=${enc(file.name)}&remove_background=${$("puller-cutout").checked}`, file); }
+  catch (err) { error = err.message; }
+  $("puller-upload").disabled = false;
+  renderSettings();
+  if (error) $("puller-status").textContent = error;
+};
+for (const [id, key] of [["set-puller-size", "size"], ["set-puller-x", "x"], ["set-puller-y", "y"]])
+  $(id).onchange = () => saveSetting({ puller: { ...settings.puller, [key]: Number($(id).value) } });
 for (const k of Object.keys(DEFAULT_COLORS)) $("col-" + k).onchange = () => saveSetting({ colors: { ...settings.colors, [k]: $("col-" + k).value } });
 $("col-reset").onclick = () => saveSetting({ colors: DEFAULT_COLORS });
 document.querySelectorAll("[data-bar]").forEach((c) => (c.onchange = () => saveSetting({ bar_items: { ...settings.bar_items, [c.dataset.bar]: c.checked } })));

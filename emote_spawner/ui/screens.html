@@ -84,6 +84,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
   background: linear-gradient(var(--rail-hi), var(--blue) 40%, var(--rail-lo));
   box-shadow: 0 0 1vw var(--cyan-a), 0 1.4vw 2.4vw rgba(0,0,40,.55); }
 .pm { position: absolute; top: calc(100% - 2.4vw); left: 50%; width: 21vw; height: 22.5vw; margin-left: -10.5vw; overflow: visible; }
+#pimg { height: auto; margin-left: 0; transform: translateX(-50%); }  /* your own image: width, left and top come from the settings */
 .kick { transform-box: fill-box; transform-origin: 50% 0; animation: kick .28s ease-in-out infinite alternate; }
 .kick.b { animation-delay: -.14s; }
 @keyframes kick { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
@@ -93,7 +94,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 <body>
 <svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs id="defs"></defs></svg>
 
-<div class="pull" id="pull"><div class="rail"></div><svg class="pm" viewBox="0 0 140 150" aria-hidden="true"></svg></div>
+<div class="pull" id="pull"><div class="rail"></div><svg class="pm" viewBox="0 0 140 150" aria-hidden="true"></svg><img class="pm" id="pimg" alt="" hidden></div>
 
 <section class="scene" data-id="starting" data-face="awake" data-acc="phones" hidden>
   <div class="sign"><i class="wire"></i><i class="wire"></i>
@@ -394,6 +395,18 @@ function transition(id) {
   Promise.all(anims.map((a) => a.finished)).then(() => finish(id, anims), () => finish(id, anims));
 }
 
+/* ---------- the transition character: the built-in mascot, or the uploaded image ---------- */
+const pimg = $("pimg"), psvg = document.querySelector("svg.pm");
+pimg.onerror = () => { pimg.hidden = true; psvg.style.display = ""; };  // deleted or broken image: back to the mascot
+function setPuller(p) {
+  pimg.hidden = !p.image;
+  psvg.style.display = p.image ? "none" : "";
+  if (!p.image) return;
+  const src = "/screens/character/" + encodeURIComponent(p.image);
+  if (pimg.getAttribute("src") !== src) pimg.src = src;
+  Object.assign(pimg.style, { width: p.size + "vw", left: p.x + "%", marginTop: p.y + "vw" });
+}
+
 /* ---------- state from the app ---------- */
 let colorKey = "";
 function apply(state) {
@@ -406,6 +419,7 @@ function apply(state) {
   endAt = Date.now() + state.ending_left * 1000;  // the app counts from when Ending soon came up
   endTotal = state.ending_total;
   tick();
+  setPuller(state.puller);
   renderSchedule(state.upcoming);
   renderBar(state.bar, state.recent);
   go(state.screen === "none" ? null : state.screen);

@@ -20,6 +20,7 @@ POSITIONS = ("center", "random", "top", "bottom", "top-left", "top-right", "bott
 MAX_FILE_SIZE_MB = 10  # max single file size
 SCREENS = ("starting", "brb", "ending", "offline", "bar")  # must match the screens in ui/screens.html
 BAR_ITEMS = ("cheer", "sub", "follow", "donation")
+DEFAULT_PULLER = {"image": "", "size": 21, "x": 50, "y": 0}  # transition character: uploaded file ("" = built-in mascot), vw / % / vw
 DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
 
 
@@ -72,6 +73,10 @@ SETTINGS = {
                   "Top bar items are on or off: cheer, sub, follow and donation"),
     "socket_token": ("", lambda v: isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.\-]{0,2000}", v) is not None,
                      "The socket token has only letters, digits, . - and _"),
+    "puller": (DEFAULT_PULLER, lambda v: isinstance(v, dict) and set(v) == set(DEFAULT_PULLER)
+               and isinstance(v["image"], str) and len(v["image"]) <= 200 and "/" not in v["image"] and "\\" not in v["image"]
+               and _number(5, 60)(v["size"]) and _number(0, 100)(v["x"]) and _number(-40, 40)(v["y"]),
+               "Transition character: an uploaded image (or none), size 5 to 60, left 0 to 100, up/down -40 to 40"),
     "recent": ({}, _recent, "Latest supporters are names and details of at most 40 characters"),
 }
 
@@ -91,6 +96,7 @@ EMOTE_SETTINGS = {
     "speed": (1, _number(0.25, 4), "Speed must be 0.25 to 4 times"),
     "count": (1, _whole(1, 10), "Count must be 1 to 10"),
     "mirror": (False, lambda v: isinstance(v, bool), "Mirror must be on or off"),
+    "chat": (True, lambda v: isinstance(v, bool), "Chat use must be on or off"),  # off: only the deck (and hotkeys, links) fire it
     "rotate": (0, _number(-180, 180), "Tilt must be -180 to 180 degrees"),
     "size": (None, _optional(SETTINGS["size"][1]), SETTINGS["size"][2]),
     "position": (None, _optional(lambda v: v in POSITIONS), "Unknown position"),

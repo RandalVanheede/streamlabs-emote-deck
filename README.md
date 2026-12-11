@@ -24,6 +24,8 @@ python -m emote_spawner
    your own pad presses and hotkeys always fire.
 5. Twitch chat: set your channel in **Settings → Twitch chat**. Viewers fire an emote by typing its command
    (shown per pad, default its name), e.g. `!angry`, or `!random`. Chat is read anonymously; no login needed.
+   Untick **Chat can use it** on a pad to keep it for yourself: chat can't fire it (not via `!random` either)
+   and it's left out of the posted list; your pad, hotkeys and spawn links still fire it.
    To post the list of commands in chat, click **Connect Twitch** and approve the code on twitch.tv. The app then
    answers `!emotes` (at most once a minute), has a **Post list now** button, and can auto-post every 5–60 minutes.
    Tokens are kept in `twitch.json` in the library folder; **Disconnect** deletes them.

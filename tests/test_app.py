@@ -400,10 +400,22 @@ def main():
     assert status("PATCH", "/api/settings", body=b'{"emote_list_minutes": 7}', headers={"Content-Type": "application/json"}) == 400
     assert patch_settings({"emote_list_minutes": 10})["emote_list_minutes"] == 10
     real_list = server.library.list_images
-    server.library.list_images = lambda: [{"command": f"emote{i:03}"} for i in range(120)]
+    server.library.list_images = lambda: [{"command": f"emote{i:03}", "chat": True} for i in range(120)]
     long = server.emote_list()  # long lists are split at Twitch's 500-character limit, nothing lost
     server.library.list_images = real_list
     assert len(long) > 1 and all(len(m) <= 500 for m in long) and " ".join(long).count("!emote") == 120, long
+    patch_settings({"cooldown_global": 0, "cooldown_emote": 0})
+    assert call("PATCH", "/api/emotes/kappa.png", body=b'{"chat": false}', headers={"Content-Type": "application/json"})["chat"] is False
+    assert server.emote_list() == ["Emotes: !random"]  # not offered to chat any more
+    before = dict(server._last_spawn)
+    server._on_chat("!kappa")
+    server._on_chat("!random")
+    assert server._last_spawn == before  # chat can't fire it, not even through !random
+    assert status("PATCH", "/api/emotes/kappa.png", body=b'{"chat": 1}', headers={"Content-Type": "application/json"}) == 400
+    call("POST", "/api/spawn/kappa.png")
+    assert server._last_spawn["kappa.png"] > before.get("kappa.png", 0)  # the deck button still fires it
+    call("PATCH", "/api/emotes/kappa.png", body=b'{"chat": true}', headers={"Content-Type": "application/json"})
+    server._on_chat("!kappa")
     import asyncio
     assert asyncio.run(server.twitch.credentials(rejected=True)) == ("streamer", "tok2")  # refreshed
     assert asyncio.run(server.twitch.credentials(rejected=True)) is None  # refresh token "r2" refused: logged out
@@ -545,6 +557,30 @@ def main():
     last = screen_states[-1]
     assert last["bar"] == ["cheer", "sub", "follow"] and last["ending_total"] == 600, last
     assert last["upcoming"] and all(u["day"] == "Sat" and u["time"] == "15:00" for u in last["upcoming"]), last  # any date: uses today
+    assert last["puller"] == {"image": "", "size": 21, "x": 50, "y": 0}, last  # built-in mascot by default
+    patch_settings({"puller": {"image": "", "size": 30, "x": 40.5, "y": -3}})
+    assert wait_for(lambda: screen_states[-1]["puller"]["size"] == 30)
+    from PIL import Image as PILImage, ImageDraw  # a GIF on a solid background, for the transition character upload
+    gif, frames = io.BytesIO(), []
+    for i in range(3):
+        im = PILImage.new("RGB", (120, 120), (240, 240, 240))
+        ImageDraw.Draw(im).ellipse([20 + i * 4, 20, 100 - i * 4, 100], fill=(200, 30, 30))
+        frames.append(im)
+    frames[0].save(gif, "GIF", save_all=True, append_images=frames[1:], duration=90, loop=0)
+    up = call("POST", "/api/screens/character?filename=me.gif&remove_background=true", body=gif.getvalue())
+    first = up["puller"]["image"]
+    assert first.endswith(".gif") and up["puller"]["size"] == 30, up["puller"]  # placement is kept
+    assert wait_for(lambda: screen_states[-1]["puller"]["image"] == first)
+    with urllib.request.urlopen(base + "/screens/character/" + first) as r:
+        with PILImage.open(io.BytesIO(r.read())) as im:
+            assert im.n_frames == 3 and im.convert("RGBA").getpixel((0, 0))[3] == 0 and im.convert("RGBA").getpixel((60, 60))[3] == 255
+    second = call("POST", "/api/screens/character?filename=me.gif", body=gif.getvalue())["puller"]["image"]
+    assert second != first and status("GET", "/screens/character/" + first, deck=False) == 404  # the old one is gone
+    assert urllib.request.urlopen(base + "/screens/character/" + second).status == 200
+    assert status("POST", "/api/screens/character?filename=me.gif", body=b"not a gif") == 400
+    assert status("POST", "/api/screens/character?filename=me.txt", body=gif.getvalue()) == 400
+    assert status("POST", "/api/screens/character?filename=me.gif", body=gif.getvalue(), deck=False) == 403
+    assert status("GET", "/screens/character/settings.json", deck=False) == 404
     sl_push({"resourceId": "ScenesService.sceneSwitched", "data": {"id": "s1", "name": "Intro"}})
     assert wait_for(lambda: screen_states[-1]["screen"] == "brb") and call("GET", "/api/info")["screen"] == "brb"
     assert call("POST", "/api/screen/ending")["screen"] == "ending"  # "Show now" in the deck
@@ -561,7 +597,9 @@ def main():
                 {"schedule": [{"day": 7, "time": "19:00", "weeks": "every"}]}, {"schedule": [{"day": 1, "time": "24:00", "weeks": "every"}]},
                 {"schedule": [{"day": 1, "time": "9:00", "weeks": "every"}]}, {"schedule": [{"day": 1, "time": "19:00", "weeks": "sometimes"}]},
                 {"schedule": [{"day": 1, "time": "19:00", "weeks": "every", "x": 1}]}, {"socket_token": "has space"},
-                {"recent": {"cheer": {"name": "x" * 41, "detail": ""}}}, {"recent": {"raid": {"name": "x", "detail": ""}}}):
+                {"recent": {"cheer": {"name": "x" * 41, "detail": ""}}}, {"recent": {"raid": {"name": "x", "detail": ""}}},
+                {"puller": {"image": "../settings.json", "size": 21, "x": 50, "y": 0}}, {"puller": {"image": "", "size": 99, "x": 50, "y": 0}},
+                {"puller": {"image": ""}}, {"puller": {"image": "a.gif", "size": 21, "x": True, "y": 0}}):
         assert status("PATCH", "/api/settings", body=json.dumps(bad).encode(), headers={"Content-Type": "application/json"}) == 400, bad
     colors = {"ground": "#112233", "night": "#000000", "accent": "#FF00FF", "glow": "#00ffff"}
     assert patch_settings({"colors": colors, "transition_seconds": 3.5})["colors"] == colors

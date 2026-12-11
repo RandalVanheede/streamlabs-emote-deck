@@ -27,7 +27,7 @@ from emote_spawner.services.chat import TWITCH_IRC, run_chat
 from emote_spawner.services.library import (
     ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, BAR_ITEMS, COLORS, POSITIONS, MAX_FILE_SIZE_MB, SCREENS, Library, LibraryError,
 )
-from emote_spawner.services.screens import StreamlabsSocket, upcoming
+from emote_spawner.services.screens import StreamlabsSocket, store_character, upcoming
 from emote_spawner.services.streamlabs import Streamlabs
 from emote_spawner.services.twitch import OAUTH, TwitchAccount, TwitchAuthError
 
@@ -35,7 +35,7 @@ LIST_COOLDOWN = 60  # seconds between two "!emotes" answers, so viewers can't ma
 DECK_HTML = Path(__file__).parent / "ui" / "deck.html"
 REMOTE_HTML = Path(__file__).parent / "ui" / "remote.html"
 SCREENS_HTML = Path(__file__).parent / "ui" / "screens.html"
-SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "schedule", "bar_items", "recent")
+SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "schedule", "bar_items", "recent", "puller")
 SOCKET_URL = "wss://sockets.streamlabs.com/socket.io/"  # Streamlabs Socket API (latest cheer, sub, follow, donation)
 APP_ICON = Path(__file__).parent / "ui" / "icon.png"  # inside the package so --collect-data bundles it
 MANIFEST = {
@@ -179,7 +179,8 @@ function spawnOne(ev, position) {
   const el = document.createElement("div");
   const face = document.createElement("div");
   const img = document.createElement("img");
-  const src = "/static/" + encodeURIComponent(ev.filename);
+  // A fresh URL per trigger: Chromium shares one GIF animation per URL, so a reused URL resumes mid-loop instead of frame 0
+  const src = "/static/" + encodeURIComponent(ev.filename) + "?n=" + ev.n;
   img.src = src;
   el.className = "emote fx-" + ev.animation;
   face.className = "face c-" + ev.color;
@@ -198,8 +199,10 @@ function spawnOne(ev, position) {
   return el;
 }
 
+let spawns = 0;
 events.onmessage = (e) => {
   const ev = JSON.parse(e.data);
+  ev.n = ++spawns;  // copies of one trigger share a URL, so they stay in step
   stopCurrent();
   const me = { els: [], source: null };
   for (let i = 0; i < ev.count; i++) me.els.push(spawnOne(ev, ev.count > 1 ? "random" : ev.position));
@@ -337,6 +340,14 @@ class HTTPServerManager:
         async def screens_page():
             return FileResponse(SCREENS_HTML, headers={"Cache-Control": "no-cache"})
 
+        @app.get("/screens/character/{name}", include_in_schema=False)
+        async def character(name: str):
+            """The uploaded transition character; only the current one (each upload gets a new name, so it can be cached)."""
+            path = self.library.library_dir / "screens" / name
+            if name != self.library.app_settings()["puller"]["image"] or not path.is_file():
+                raise HTTPException(status_code=404)
+            return FileResponse(path)
+
         @app.get("/screen-events")
         async def screen_events(request: Request):
             return event_stream(request, self._screen_clients, self.screen_state())
@@ -411,6 +422,16 @@ class HTTPServerManager:
             if any(result[k] != old[k] for k in SCREEN_SETTINGS):
                 self._push_screens()
             return result
+
+        @api.post("/screens/character")
+        async def upload_character(request: Request, filename: str, remove_background: bool = False):
+            with tempfile.TemporaryDirectory() as tmp:
+                src = await upload(request, filename, tmp)
+                try:  # a long GIF takes a few seconds: off the server loop
+                    name = await asyncio.to_thread(store_character, src, self.library.library_dir / "screens", remove_background)
+                except ValueError as e:
+                    raise HTTPException(status_code=400, detail=str(e))
+            return await update_settings({"puller": {**self.library.app_settings()["puller"], "image": name}})
 
         @api.post("/screen/{screen}")
         async def show_screen(screen: str):
@@ -712,7 +733,7 @@ class HTTPServerManager:
         return {"screen": self.screen, "transition": cfg["transition_seconds"], "colors": cfg["colors"],
                 "ending_total": total, "ending_left": round(left, 1),
                 "upcoming": upcoming(cfg["schedule"], datetime.now()),
-                "bar": [item for item in BAR_ITEMS if cfg["bar_items"][item]], "recent": cfg["recent"]}
+                "bar": [item for item in BAR_ITEMS if cfg["bar_items"][item]], "recent": cfg["recent"], "puller": cfg["puller"]}
 
     def _push_screens(self):
         """Send the current state to every open stream screens page. Must run on the server loop."""
@@ -752,7 +773,7 @@ class HTTPServerManager:
 
     def emote_list(self) -> list[str]:
         """Chat messages listing every command, split at Twitch's 500-character limit."""
-        commands = dict.fromkeys(f"!{e['command']}" for e in self.library.list_images())
+        commands = dict.fromkeys(f"!{e['command']}" for e in self.library.list_images() if e["chat"])
         messages, line = [], "Emotes:"
         for command in [*commands, "!random"]:
             if len(line) + 1 + len(command) > 500:
@@ -787,7 +808,7 @@ class HTTPServerManager:
         if not words:
             return
         command = words[0].lower()
-        emotes = self.library.list_images()
+        emotes = [e for e in self.library.list_images() if e["chat"]]  # the streamer can keep emotes out of chat's reach
         if command == "random":
             ready = [e["filename"] for e in emotes if self._ready(e["filename"])]
             if ready:

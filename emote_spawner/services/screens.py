@@ -2,9 +2,14 @@
 
 import asyncio
 import json
+import shutil
 import sys
+import time
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from urllib.parse import quote
+
+from PIL import Image, ImageDraw, ImageSequence
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -12,6 +17,58 @@ from websockets.exceptions import ConnectionClosed
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 PLANS = {"1000": "tier 1", "2000": "tier 2", "3000": "tier 3", "Prime": "Prime"}
 ITEMS = {"bits": "cheer", "subscription": "sub", "follow": "follow", "donation": "donation"}  # Streamlabs type -> bar item
+
+CHARACTER_EXT = {".png", ".gif", ".webp", ".jpg", ".jpeg"}
+MAX_SIDE, MAX_FRAMES, KEY_TOLERANCE = 800, 300, 48
+
+
+def store_character(src: Path, folder: Path, remove_background: bool) -> str:
+    """Save the uploaded transition character in `folder` (replacing the previous one); returns its new file name.
+    remove_background makes the background colour see-through in every frame: whatever touches the edges and is
+    close to the top-left pixel's colour (connected areas only, so the same colour inside the character stays)."""
+    ext = src.suffix.lower()
+    if ext not in CHARACTER_EXT:
+        raise ValueError("Use a GIF, PNG, WebP or JPG image")
+    try:
+        with Image.open(src) as img:
+            img.verify()
+    except Exception:
+        raise ValueError("That file is not an image Emote Deck can read")
+    folder.mkdir(exist_ok=True)
+    name = f"character-{time.time_ns()}"  # a new name per upload, so the browser source never shows a cached old one
+    if remove_background:
+        with Image.open(src) as img:
+            frames, durations = [], []
+            for i, frame in enumerate(ImageSequence.Iterator(img)):
+                if i == MAX_FRAMES:
+                    raise ValueError(f"That GIF has more than {MAX_FRAMES} frames")
+                rgba = frame.convert("RGBA")
+                rgba.thumbnail((MAX_SIDE, MAX_SIDE))
+                _key_out(rgba)
+                frames.append(rgba)
+                durations.append(frame.info.get("duration", 100))
+        name += ".gif" if len(frames) > 1 else ".png"
+        if len(frames) > 1:
+            frames[0].save(folder / name, save_all=True, append_images=frames[1:], duration=durations, loop=0, disposal=2)
+        else:
+            frames[0].save(folder / name)
+    else:
+        name += ext
+        shutil.copyfile(src, folder / name)
+    for old in folder.iterdir():
+        if old.name != name:
+            old.unlink(missing_ok=True)
+    return name
+
+
+def _key_out(img):
+    """Flood the background (from the corners and edge middles) with transparent pixels, in place."""
+    w, h = img.size
+    bg = img.getpixel((0, 0))
+    for seed in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1), (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2)):
+        px = img.getpixel(seed)
+        if px[3] and all(abs(a - b) <= KEY_TOLERANCE for a, b in zip(px[:3], bg[:3])):
+            ImageDraw.floodfill(img, seed, (0, 0, 0, 0), thresh=KEY_TOLERANCE)
 
 
 def week_matches(day: date, weeks: str) -> bool:
