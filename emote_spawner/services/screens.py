@@ -19,7 +19,7 @@ PLANS = {"1000": "tier 1", "2000": "tier 2", "3000": "tier 3", "Prime": "Prime"}
 ITEMS = {"bits": "cheer", "subscription": "sub", "follow": "follow", "donation": "donation"}  # Streamlabs type -> bar item
 
 CHARACTER_EXT = {".png", ".gif", ".webp", ".jpg", ".jpeg"}
-MAX_SIDE, MAX_FRAMES, KEY_TOLERANCE = 800, 300, 48
+MAX_SIDE, MAX_FRAMES, KEY_TOLERANCE, MAX_PIXELS = 800, 300, 48, 2000 * 2000
 
 
 def store_character(src: Path, folder: Path, remove_background: bool) -> str:
@@ -31,9 +31,12 @@ def store_character(src: Path, folder: Path, remove_background: bool) -> str:
         raise ValueError("Use a GIF, PNG, WebP or JPG image")
     try:
         with Image.open(src) as img:
+            too_big = img.width * img.height > MAX_PIXELS  # checked before decoding: a small file can unpack huge
             img.verify()
     except Exception:
         raise ValueError("That file is not an image Emote Deck can read")
+    if too_big:
+        raise ValueError("That image is too large; keep it under 2000 by 2000 pixels")
     folder.mkdir(exist_ok=True)
     name = f"character-{time.time_ns()}"  # a new name per upload, so the browser source never shows a cached old one
     if remove_background:
