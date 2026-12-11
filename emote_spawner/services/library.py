@@ -12,8 +12,10 @@ ALLOWED_EXTENSIONS = {".png", ".gif", ".jpg", ".jpeg", ".webp"}
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg"}
 ANIMATIONS = (
     "none", "shake", "bounce", "spin", "spin-slow", "pulse", "heartbeat", "wobble", "jelly",
-    "swing", "flash", "grow", "shrink", "zoom", "float",
+    "swing", "grow", "shrink", "zoom", "float",
 )  # must match .fx-* classes in the overlay
+COLORS = ("none", "rainbow", "flash")  # must match .c-* classes in the overlay
+POSITIONS = ("center", "random", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right")
 MAX_FILE_SIZE_MB = 10  # max single file size
 
 
@@ -35,6 +37,28 @@ SETTINGS = {
     "streamlabs_token": ("", lambda v: isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_.\-]{0,200}", v) is not None,
                          "The Streamlabs token has only letters, digits, . - and _ (at most 200)"),
     "order": ([], lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v), "Order must be a list of file names"),
+}
+
+def _optional(valid):
+    return lambda v: v is None or valid(v)
+
+
+def _whole(lo, hi):
+    return lambda v: isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+# Per-emote settings (deck.json). None for size/position/duration means "use the app-wide setting".
+EMOTE_SETTINGS = {
+    "animation": ("none", lambda v: v in ANIMATIONS, "Unknown animation"),
+    "color": ("none", lambda v: v in COLORS, "Unknown color effect"),
+    "volume": (100, _whole(0, 100), "Volume must be a whole number from 0 to 100"),
+    "speed": (1, _number(0.25, 4), "Speed must be 0.25 to 4 times"),
+    "count": (1, _whole(1, 10), "Count must be 1 to 10"),
+    "mirror": (False, lambda v: isinstance(v, bool), "Mirror must be on or off"),
+    "rotate": (0, _number(-180, 180), "Tilt must be -180 to 180 degrees"),
+    "size": (None, _optional(SETTINGS["size"][1]), SETTINGS["size"][2]),
+    "position": (None, _optional(lambda v: v in POSITIONS), "Unknown position"),
+    "duration": (None, _optional(SETTINGS["duration"][1]), SETTINGS["duration"][2]),
 }
 COMMAND_RE = re.compile(r"[a-z0-9_]{1,25}")
 
@@ -173,30 +197,29 @@ class Library:
         _write_json(self.library_dir / "deck.json", meta)
 
     def settings(self, filename: str) -> dict:
-        defaults = {"animation": "none", "volume": 100, "command": default_command(filename)}
-        return {**defaults, **self._meta().get(Path(filename).name, {})}
+        stored = self._meta().get(Path(filename).name, {})
+        if stored.get("animation") == "flash":  # flash moved from the animations to the color effects (0.2.0 decks)
+            stored = {"color": "flash", **stored, "animation": "none"}
+        return {**{k: default for k, (default, _, _) in EMOTE_SETTINGS.items()},
+                "command": default_command(filename), **stored}
 
-    def update_settings(self, filename: str, animation: str | None = None, volume: int | None = None,
-                        command: str | None = None):
+    def update_settings(self, filename: str, changes: dict):
+        """Partial update; size, position and duration take None to go back to the app-wide setting."""
         target = self.get_path(filename)
         if target is None:
             raise LibraryError(f"Emote not found: {filename}")
-        if animation is not None and animation not in ANIMATIONS:
-            raise LibraryError(f"Unknown animation '{animation}'")
-        if volume is not None and not (isinstance(volume, int) and 0 <= volume <= 100):
-            raise LibraryError("Volume must be a whole number from 0 to 100")
-        if command is not None:
-            command = command.lower().removeprefix("!")
-            if not COMMAND_RE.fullmatch(command):
-                raise LibraryError("Chat commands are 1 to 25 letters, digits or underscores")
+        changes = dict(changes)
+        for key, value in changes.items():
+            if key == "command":
+                if not isinstance(value, str) or not COMMAND_RE.fullmatch(value := value.lower().removeprefix("!")):
+                    raise LibraryError("Chat commands are 1 to 25 letters, digits or underscores")
+                changes[key] = value
+            elif key not in EMOTE_SETTINGS:
+                raise LibraryError(f"Unknown setting '{key}'")
+            elif not EMOTE_SETTINGS[key][1](value):
+                raise LibraryError(EMOTE_SETTINGS[key][2])
         meta = self._meta()
-        entry = meta.setdefault(target.name, {})
-        if animation is not None:
-            entry["animation"] = animation
-        if volume is not None:
-            entry["volume"] = volume
-        if command is not None:
-            entry["command"] = command
+        meta.setdefault(target.name, {}).update(changes)
         self._save_meta(meta)
 
     # App-wide settings live in settings.json

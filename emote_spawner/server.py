@@ -24,7 +24,7 @@ from emote_spawner import __version__
 from emote_spawner.services import updater
 from emote_spawner.services.chat import TWITCH_IRC, run_chat
 from emote_spawner.services.library import (
-    ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, MAX_FILE_SIZE_MB, Library, LibraryError,
+    ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, COLORS, POSITIONS, MAX_FILE_SIZE_MB, Library, LibraryError,
 )
 from emote_spawner.services.streamlabs import Streamlabs
 from emote_spawner.services.twitch import OAUTH, TwitchAccount, TwitchAuthError
@@ -70,9 +70,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 #unmute { position: fixed; top: 12px; left: 50%; translate: -50% 0; display: none; cursor: pointer;
           font: 600 16px system-ui; color: #fff; background: #e5484d; padding: 8px 16px; border-radius: 8px; }
 /* Every emote gets a quick fade in/out (opacity, done in JS so it follows the display time). With no effect it
-   also pops in (scale); an effect replaces the pop and animates transform. --dur is the display time. */
-img { position: absolute; left: 50%; top: 50%; width: 256px; translate: -50% -50%; --dur: 3s;
-      animation: pop .9s cubic-bezier(.2, .9, .3, 1.3); }
+   also pops in (scale); an effect replaces the pop and animates transform. --dur is the display time.
+   .emote moves (fx-*); its .face holds mirror/tilt and the color effect (c-*), so they combine with any motion. */
+.emote { position: absolute; left: 50%; top: 50%; width: 256px; translate: -50% -50%; --dur: 3s;
+         animation: pop .9s cubic-bezier(.2, .9, .3, 1.3); }
+.emote img { display: block; width: 100%; }
+.face { position: relative; isolation: isolate; }
+.c-flash   { animation: flash .4s steps(1) infinite; }
+/* Rainbow bands sweep over the emote's own shape (the image is its mask) */
+.c-rainbow::after { content: ""; position: absolute; inset: 0; mix-blend-mode: color; animation: rainbow 1.5s linear infinite;
+  background: linear-gradient(90deg, #f00, #f80, #ff0, #0f0, #0ff, #00f, #f0f, #f00) 0 0 / 50% 100%;
+  -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+@keyframes rainbow { to { background-position: -100% 0; } }  /* one band width: (100% - 50%) * -100% */
 .fx-shake  { animation: shake .09s linear infinite; }
 .fx-bounce { animation: bounce .5s ease-in-out infinite; }
 .fx-spin   { animation: spin 1s linear infinite; }
@@ -82,7 +91,6 @@ img { position: absolute; left: 50%; top: 50%; width: 256px; translate: -50% -50
 .fx-shrink    { animation: shrink var(--dur) ease-in forwards; }
 .fx-float     { animation: float var(--dur) ease-in-out forwards; }
 .fx-swing     { animation: swing 1s ease-in-out infinite; transform-origin: top center; }
-.fx-flash     { animation: flash .4s steps(1) infinite; }
 .fx-jelly     { animation: jelly .9s ease-in-out infinite; }
 .fx-heartbeat { animation: heartbeat 1s ease-in-out infinite; }
 .fx-spin-slow { animation: spin 4s linear infinite; }
@@ -108,7 +116,7 @@ img { position: absolute; left: 50%; top: 50%; width: 256px; translate: -50% -50
 <div id="unmute">🔇 Sound blocked by the browser. Click here to enable</div><script>
 const unmute = document.getElementById("unmute");
 const SOUND_FADE = 0.6, IMAGE_FADE = 150;  // seconds, ms
-let current = null;  // the emote on screen: { img, source }; a new spawn replaces it fully
+let current = null;  // the spawn on screen: { els, source }; a new spawn replaces it fully
 
 // Sounds are decoded once and played from memory (Web Audio): no fetch/decode delay per spawn.
 const ctx = new AudioContext();
@@ -127,7 +135,7 @@ unmute.onclick = () => { ctx.resume(); unmute.style.display = "none"; };  // the
 function stopCurrent() {
   if (!current) return;
   try { current.source?.stop(); } catch {}
-  current.img.remove();
+  current.els.forEach((el) => el.remove());
   current = null;
 }
 
@@ -157,24 +165,45 @@ events.addEventListener("hello", (e) => {
   if (bootId && e.data !== bootId) location.reload();
   bootId = e.data;
 });
+// Where on screen [x, y] (0 = left/top, 1 = right/bottom); "random" picks a new spot per copy
+const ANCHORS = { center: [.5, .5], top: [.5, 0], bottom: [.5, 1], "top-left": [0, 0], "top-right": [1, 0],
+                  "bottom-left": [0, 1], "bottom-right": [1, 1] };
+const EDGE = 16;  // px between an emote and the screen edge
+
+function spawnOne(ev, position) {
+  const el = document.createElement("div");
+  const face = document.createElement("div");
+  const img = document.createElement("img");
+  const src = "/static/" + encodeURIComponent(ev.filename);
+  img.src = src;
+  el.className = "emote fx-" + ev.animation;
+  face.className = "face c-" + ev.color;
+  face.style.setProperty("--src", `url("${src}")`);
+  face.style.transform = `scaleX(${ev.mirror ? -1 : 1}) rotate(${ev.rotate}deg)`;
+  el.style.width = ev.size + "px";
+  el.style.setProperty("--dur", ev.duration + "s");
+  const [fx, fy] = position === "random" ? [Math.random(), Math.random()] : ANCHORS[position] || ANCHORS.center;
+  const half = ev.size / 2 + EDGE;  // keep the whole emote on screen
+  el.style.left = half + fx * Math.max(0, innerWidth - 2 * half) + "px";
+  el.style.top = half + fy * Math.max(0, innerHeight - 2 * half) + "px";
+  face.append(img);
+  el.append(face);
+  document.body.append(el);
+  el.getAnimations({ subtree: true }).forEach((a) => (a.playbackRate = ev.speed));  // before the fade, which keeps real time
+  return el;
+}
+
 events.onmessage = (e) => {
   const ev = JSON.parse(e.data);
   stopCurrent();
-  const img = document.createElement("img");
-  img.src = "/static/" + encodeURIComponent(ev.filename);
-  img.className = "fx-" + ev.animation;
-  img.style.width = ev.size + "px";
-  img.style.setProperty("--dur", ev.duration + "s");
-  if (ev.position === "random") {  // keep the whole emote on screen
-    img.style.left = ev.size / 2 + Math.random() * Math.max(0, innerWidth - ev.size) + "px";
-    img.style.top = ev.size / 2 + Math.random() * Math.max(0, innerHeight - ev.size) + "px";
-  }
-  const me = { img, source: null };
-  document.body.appendChild(img);
+  const me = { els: [], source: null };
+  for (let i = 0; i < ev.count; i++) me.els.push(spawnOne(ev, ev.count > 1 ? "random" : ev.position));
   current = me;
   const total = ev.duration * 1000 + IMAGE_FADE;
-  img.animate([{ opacity: 0 }, { opacity: 1, offset: IMAGE_FADE / total }, { opacity: 1, offset: 1 - IMAGE_FADE / total }, { opacity: 0 }],
-              { duration: total, fill: "forwards" }).onfinish = () => { if (current === me) stopCurrent(); };
+  const fades = me.els.map((el) => el.animate(
+    [{ opacity: 0 }, { opacity: 1, offset: IMAGE_FADE / total }, { opacity: 1, offset: 1 - IMAGE_FADE / total }, { opacity: 0 }],
+    { duration: total, fill: "forwards" }));
+  fades[0].onfinish = () => { if (current === me) stopCurrent(); };
   if (ev.sound) playSound(soundUrl(ev), ev.volume / 100, ev.duration, me);
 };
 </script></body></html>"""
@@ -321,7 +350,7 @@ class HTTPServerManager:
 
         @api.get("/info")
         async def info():
-            return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS,
+            return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS, "colors": COLORS, "positions": POSITIONS,
                     "chat": self.chat_status, "streamlabs": self.streamlabs.status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
                     "hotkeys": self.hotkey_status, "remote": self.remote_status,
                     "version": __version__, "update": self.update and self.update["version"]}
@@ -423,9 +452,8 @@ class HTTPServerManager:
                 return {"filename": self.library.add_image(await upload(request, filename, tmp))}
 
         @api.patch("/emotes/{filename}")
-        async def update_emote(filename: str, animation: str | None = Body(None), volume: int | None = Body(None),
-                               command: str | None = Body(None)):
-            self.library.update_settings(emote(filename).name, animation=animation, volume=volume, command=command)
+        async def update_emote(filename: str, changes: dict = Body(...)):
+            self.library.update_settings(emote(filename).name, changes)
             return self.library.settings(filename)
 
         @api.post("/emotes/{filename}/rename")
@@ -691,8 +719,11 @@ class HTTPServerManager:
         self._last_spawn["*"] = self._last_spawn[filename] = time.monotonic()
         event = {"filename": filename, "url": f"{self.base_url}/static/{filename}",
                  "sound": self.library.sound_for(filename), "sound_version": self.library.sound_version(filename),
-                 **self.library.settings(filename),
-                 **{k: v for k, v in self.library.app_settings().items() if k in ("size", "position", "duration")}}
+                 **self.library.settings(filename)}
+        app = self.library.app_settings()
+        for key in ("size", "position", "duration"):  # per-emote override, else the app-wide setting
+            if event[key] is None:
+                event[key] = app[key]
         for queue in self._clients:
             queue.put_nowait(event)
         return {**event, "overlays": len(self._clients)}

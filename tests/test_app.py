@@ -19,7 +19,7 @@ import websockets.asyncio.server
 from PIL import Image
 
 from emote_spawner.server import HTTPServerManager
-from emote_spawner.services.library import ANIMATIONS
+from emote_spawner.services.library import ANIMATIONS, COLORS
 
 
 def png_bytes(color) -> bytes:
@@ -190,6 +190,8 @@ def main():
     overlay = urllib.request.urlopen(base + "/overlay").read().decode()
     missing = [a for a in ANIMATIONS[1:] if f".fx-{a} " not in overlay]
     assert not missing, f"animations without overlay CSS: {missing}"
+    missing = [c for c in COLORS[1:] if f".c-{c}" not in overlay]
+    assert not missing, f"color effects without overlay CSS: {missing}"
 
     # API refuses requests without the app's header (other websites) or with a foreign Host (DNS rebinding)
     assert status("GET", "/api/emotes", deck=False) == 403
@@ -201,7 +203,8 @@ def main():
     assert status("POST", "/api/emotes?filename=notes.txt", body=b"hello") == 400
     assert call("PUT", "/api/emotes/kappa.png/sound?sound=boom.mp3", b"ID3fake")["sound"] == "kappa.png.mp3"
     patch = lambda body: call("PATCH", "/api/emotes/kappa.png", json.dumps(body).encode(), {"Content-Type": "application/json"})
-    assert patch({"animation": "shake", "volume": 40}) == {"animation": "shake", "volume": 40, "command": "kappa"}
+    got = patch({"animation": "shake", "volume": 40})
+    assert (got["animation"], got["volume"], got["command"], got["color"], got["size"]) == ("shake", 40, "kappa", "none", None), got
     assert patch({"volume": 55})["animation"] == "shake"  # partial update keeps the rest
     assert status("PATCH", "/api/emotes/kappa.png", body=b'{"volume": 101}', headers={"Content-Type": "application/json"}) == 400
     assert status("PATCH", "/api/emotes/kappa.png", body=b'{"animation": "explode"}', headers={"Content-Type": "application/json"}) == 400
@@ -247,6 +250,21 @@ def main():
     assert [(e["filename"], e["sound"], e["animation"], e["volume"]) for e in events] == [("kappa.png", "kappa.png.mp3", "shake", 55)] * 2, events
     assert all(isinstance(e["sound_version"], int) for e in events), events
     assert all((e["size"], e["position"], e["duration"]) == (320, "random", 4.5) for e in events), events
+
+    # Per-emote look: its own size/position/duration win over the app-wide ones; null goes back to those
+    patch({"size": 128, "position": "top-left", "color": "rainbow", "speed": 2, "count": 3, "mirror": True, "rotate": -15})
+    ev = call("POST", "/api/spawn/kappa.png")
+    assert (ev["size"], ev["position"], ev["duration"], ev["color"], ev["speed"], ev["count"], ev["mirror"], ev["rotate"]) \
+        == (128, "top-left", 4.5, "rainbow", 2, 3, True, -15), ev
+    assert patch({"size": None, "position": None})["size"] is None
+    ev = call("POST", "/api/spawn/kappa.png")
+    assert (ev["size"], ev["position"], ev["color"]) == (320, "random", "rainbow"), ev
+    for bad in ({"size": 10}, {"speed": 0}, {"count": 0}, {"count": 1.5}, {"mirror": 1}, {"rotate": 200}, {"position": "left"},
+                {"color": "plaid"}, {"animation": "flash"}, {"duration": None, "bogus": 1}, {"command": 5}):
+        assert status("PATCH", "/api/emotes/kappa.png", body=json.dumps(bad).encode(), headers={"Content-Type": "application/json"}) == 400, bad
+    library = server.library  # decks from 0.2.0 stored "flash" as an animation; it is a color effect now
+    library._save_meta({**library._meta(), "old.png": {"animation": "flash", "volume": 30}})
+    assert (lambda s: (s["animation"], s["color"], s["volume"]))(library.settings("old.png")) == ("none", "flash", 30)
 
     # Only images and sounds are served from the library folder: never settings.json (holds the token)
     assert status("GET", "/static/settings.json", deck=False) == 404

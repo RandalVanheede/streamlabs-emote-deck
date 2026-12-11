@@ -62,7 +62,7 @@ aside { flex: 1 1 340px; max-width: 400px; background: var(--panel); border-radi
   display: flex; flex-direction: column; gap: 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
 .stage { height: 170px; border-radius: 18px; display: flex; align-items: center; justify-content: center; overflow: hidden;
   background: repeating-conic-gradient(#2C2842 0% 25%, #312C4A 0% 50%) 0 0 / 22px 22px; }
-.stage img { width: 120px; height: 120px; object-fit: contain; }
+.stage img { display: block; width: 120px; height: 120px; object-fit: contain; }
 .title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
 h2 { margin: 0; font-size: 24px; font-weight: 750; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title span { font-size: 13px; color: var(--muted); white-space: nowrap; }
@@ -135,7 +135,12 @@ select.field { cursor: pointer; }
 .fx-wobble { animation: wobble .8s ease-in-out infinite; }
 .fx-jelly { animation: jelly .9s ease-in-out infinite; }
 .fx-swing { animation: swing 1s ease-in-out infinite; transform-origin: top center; }
-.fx-flash { animation: flash .4s steps(1) infinite; }
+.face { position: relative; isolation: isolate; }
+.c-flash { animation: flash .4s steps(1) infinite; }
+.c-rainbow::after { content: ""; position: absolute; inset: 0; mix-blend-mode: color; animation: rainbow 1.5s linear infinite;
+  background: linear-gradient(90deg, #f00, #f80, #ff0, #0f0, #0ff, #00f, #f0f, #f00) 0 0 / 50% 100%;
+  -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+@keyframes rainbow { to { background-position: -100% 0; } }  /* one band width: (100% - 50%) * -100% */
 .fx-grow { animation: grow 1.6s ease-in infinite alternate; }
 .fx-shrink { animation: shrink 1.6s ease-in infinite alternate; }
 .fx-zoom { animation: zoom 1.6s cubic-bezier(.5,0,1,.5) infinite alternate; }
@@ -154,7 +159,7 @@ select.field { cursor: pointer; }
 @keyframes shrink { from { transform: scale(1.1); } to { transform: scale(.4); } }
 @keyframes zoom { from { transform: scale(.6); } to { transform: scale(1.9); } }
 @keyframes float { from { transform: translateY(20px); } to { transform: translateY(-40px); } }
-@media (prefers-reduced-motion: reduce) { [class*="fx-"] { animation: none; } .pad, .fire { transition: none; } }
+@media (prefers-reduced-motion: reduce) { [class*="fx-"], [class*="c-"], .c-rainbow::after { animation: none; } .pad, .fire { transition: none; } }
 </style>
 </head>
 <body>
@@ -179,7 +184,7 @@ select.field { cursor: pointer; }
   </section>
 
   <aside id="inspector" aria-label="Pad settings" hidden>
-    <div class="stage"><img id="preview" alt=""></div>
+    <div class="stage"><div id="preview"><div class="face" id="preview-face"><img id="preview-img" alt=""></div></div></div>
     <div class="title"><input id="sel-name" aria-label="Emote name (rename)" maxlength="40" spellcheck="false"><span id="sel-file"></span></div>
     <section aria-labelledby="snd-h">
       <h3 id="snd-h">Sound</h3>
@@ -206,8 +211,42 @@ select.field { cursor: pointer; }
       </div>
     </section>
     <section aria-labelledby="anim-h">
-      <h3 id="anim-h">Animation</h3>
-      <div id="chips"></div>
+      <h3 id="anim-h">Motion</h3>
+      <div id="chips" role="group" aria-labelledby="anim-h"></div>
+    </section>
+    <section aria-labelledby="color-h">
+      <h3 id="color-h">Color effect</h3>
+      <div id="color-chips" role="group" aria-labelledby="color-h"></div>
+    </section>
+    <section aria-labelledby="look-h">
+      <h3 id="look-h">On screen</h3>
+      <div class="row">
+        <label for="e-speed">Speed</label>
+        <input id="e-speed" class="fader" type="range" min="0.25" max="4" step="0.25">
+        <output id="e-speed-out" for="e-speed" style="width: 44px; text-align: right; font-size: 14px"></output>
+      </div>
+      <div class="row">
+        <label for="e-size">Size (px)</label>
+        <input id="e-size" class="field" type="number" min="64" max="1024" step="16">
+      </div>
+      <div class="row">
+        <label for="e-duration">Display time (s)</label>
+        <input id="e-duration" class="field" type="number" min="1" max="15" step="0.5">
+      </div>
+      <div class="row">
+        <label for="e-position">Position</label>
+        <select id="e-position" class="field"></select>
+      </div>
+      <div class="row">
+        <label for="e-count">Copies</label>
+        <input id="e-count" class="field" type="number" min="1" max="10" step="1">
+      </div>
+      <div class="row">
+        <label for="e-rotate">Tilt (°)</label>
+        <input id="e-rotate" class="field" type="number" min="-180" max="180" step="5">
+        <label class="check" style="min-width: 0"><input type="checkbox" id="e-mirror"> Mirror</label>
+      </div>
+      <p style="margin: 0; font-size: 12px; color: var(--muted)">Empty size, display time or position use Settings → Overlay. More than one copy appears at random spots.</p>
     </section>
     <button class="fire" id="fire">Fire on stream</button>
     <button class="ghost remove" id="remove"></button>
@@ -349,7 +388,9 @@ const $ = (id) => document.getElementById(id);
 const enc = encodeURIComponent;
 const stem = (f) => f.replace(/\.[^.]+$/, "");
 const pretty = (a) => (a === "none" ? "None" : a[0].toUpperCase() + a.slice(1).replace("-", " "));
-let emotes = [], animations = [], selected = null;
+let emotes = [], animations = [], colors = [], positions = [], selected = null;
+const POSITION_NAMES = { center: "Centre", random: "Random spot", top: "Top", bottom: "Bottom", "top-left": "Top left",
+  "top-right": "Top right", "bottom-left": "Bottom left", "bottom-right": "Bottom right" };
 
 async function api(method, path, body, contentType) {
   const headers = { "X-Emote-Deck": "1" };
@@ -366,6 +407,7 @@ function hint(text, isError = false) {
 }
 
 async function load() {
+  settings = await api("GET", "/settings");  // the app-wide defaults shown in the pad's empty fields
   emotes = await api("GET", "/emotes");
   if (selected && !emotes.some((e) => e.filename === selected)) selected = null;
   if (!selected && emotes.length) selected = emotes[0].filename;
@@ -389,7 +431,8 @@ function renderDeck() {
     const meta = document.createElement("span");
     meta.className = "meta";
     if (e.sound) meta.append($("sound-icon").content.cloneNode(true));
-    meta.append(e.animation === "none" ? "no animation" : pretty(e.animation));
+    const effects = [e.animation, e.color].filter((x) => x !== "none").map(pretty);
+    meta.append(effects.length ? effects.join(" + ") : "no animation");
     pad.append(img, name, meta);
     const i = emotes.indexOf(e);
     if (i < 10) {  // hotkey Ctrl+Shift+1…9, 0
@@ -427,8 +470,13 @@ function renderInspector() {
   const e = emotes.find((x) => x.filename === selected);
   $("inspector").hidden = !e;
   if (!e) return;
-  $("preview").src = "/static/" + enc(e.filename);
+  const src = "/static/" + enc(e.filename);
+  $("preview-img").src = src;
   $("preview").className = "fx-" + e.animation;
+  $("preview-face").className = "face c-" + e.color;
+  $("preview-face").style.setProperty("--src", `url("${src}")`);
+  $("preview-face").style.transform = `scaleX(${e.mirror ? -1 : 1}) rotate(${e.rotate}deg)`;
+  $("preview").getAnimations({ subtree: true }).forEach((a) => (a.playbackRate = e.speed));
   $("sel-name").value = stem(e.filename);
   $("sel-file").textContent = e.filename;
   $("sound-row").hidden = !e.sound;
@@ -439,7 +487,8 @@ function renderInspector() {
     const a = new Audio("/static/" + enc(e.sound));
     a.onloadedmetadata = () => {
       const s = a.duration;
-      $("sound-len").textContent = s > 3 ? `${s.toFixed(1)} s, cut at 3 s` : `${s.toFixed(1)} s`;
+      const cut = e.duration ?? settings.duration;
+      $("sound-len").textContent = s > cut ? `${s.toFixed(1)} s, cut at ${cut} s` : `${s.toFixed(1)} s`;
     };
   }
   $("cmd").value = e.command;
@@ -454,6 +503,26 @@ function renderInspector() {
     chip.onclick = () => update({ animation: a });
     return chip;
   }));
+  $("color-chips").replaceChildren(...colors.map((c) => {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.textContent = pretty(c);
+    chip.setAttribute("aria-pressed", String(c === e.color));
+    chip.onclick = () => update({ color: c });
+    return chip;
+  }));
+  $("e-speed").value = e.speed;
+  $("e-speed-out").textContent = e.speed + "×";
+  $("e-size").value = e.size ?? "";
+  $("e-size").placeholder = `${settings.size} (default)`;
+  $("e-duration").value = e.duration ?? "";
+  $("e-duration").placeholder = `${settings.duration} (default)`;
+  $("e-position").replaceChildren(new Option(`Default (${POSITION_NAMES[settings.position]})`, ""),
+    ...positions.map((x) => new Option(POSITION_NAMES[x] || x, x)));
+  $("e-position").value = e.position ?? "";
+  $("e-count").value = e.count;
+  $("e-rotate").value = e.rotate;
+  $("e-mirror").checked = e.mirror;
   $("remove").textContent = `Remove ${stem(e.filename)} from deck`;
 }
 
@@ -478,7 +547,7 @@ async function update(changes) {
     Object.assign(emotes.find((x) => x.filename === selected), await api("PATCH", "/emotes/" + enc(selected), JSON.stringify(changes), "application/json"));
     renderDeck();
     renderInspector();
-  } catch (err) { hint(err.message, true); }
+  } catch (err) { hint(err.message, true); renderInspector(); }  // put back the saved value
 }
 
 async function addImages(files) {
@@ -509,11 +578,20 @@ $("play").onclick = () => {
   const a = new Audio("/static/" + enc(e.sound));
   a.volume = e.volume / 100;
   a.play();
-  setTimeout(() => a.pause(), 3000);  // same 3 s cut as the overlay
+  setTimeout(() => a.pause(), (e.duration ?? settings.duration) * 1000);  // same cut as the overlay
 };
 $("vol").oninput = () => ($("vol-out").textContent = $("vol").value + "%");
 $("vol").onchange = () => update({ volume: Number($("vol").value) });
 $("cmd").onchange = () => update({ command: $("cmd").value.trim() });
+const numberOrNull = (input) => (input.value.trim() === "" ? null : Number(input.value));  // empty = app-wide default
+$("e-speed").oninput = () => ($("e-speed-out").textContent = $("e-speed").value + "×");
+$("e-speed").onchange = () => update({ speed: Number($("e-speed").value) });
+$("e-size").onchange = () => update({ size: numberOrNull($("e-size")) });
+$("e-duration").onchange = () => update({ duration: numberOrNull($("e-duration")) });
+$("e-position").onchange = () => update({ position: $("e-position").value || null });
+$("e-count").onchange = () => update({ count: Number($("e-count").value) });
+$("e-rotate").onchange = () => update({ rotate: Number($("e-rotate").value) });
+$("e-mirror").onchange = () => update({ mirror: $("e-mirror").checked });
 $("fire").onclick = () => fire(selected, [...document.querySelectorAll(".pad")].find((p) => p.classList.contains("selected")));
 $("remove").onclick = async () => {
   if (!confirm(`Remove ${stem(selected)} and its sound from the deck?`)) return;
@@ -658,6 +736,7 @@ async function saveSetting(changes) {
   try { settings = await api("PATCH", "/settings", JSON.stringify(changes), "application/json"); }
   catch (err) { alert(err.message); }
   renderSettings();
+  renderInspector();  // the pad's "default" hints follow the app-wide values
 }
 
 let scenesKey = "";
@@ -684,7 +763,7 @@ async function loadScenes() {
 async function pollOverlay() {
   try {
     const info = await api("GET", "/info");
-    animations = info.animations;
+    ({ animations, colors, positions } = info);
     $("overlay-url").value = info.overlay_url;
     $("led").classList.toggle("on", info.overlays > 0);
     $("status-text").textContent = info.overlays ? "Overlay connected" : "No overlay open";

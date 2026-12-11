@@ -35,6 +35,7 @@ button { font: inherit; color: inherit; }
 .scene:active { background: var(--raised-hi); }
 .scene[aria-pressed="true"] { background: var(--led); color: var(--led-ink); font-weight: 700; }
 .scene:focus-visible { outline: 3px solid var(--led); outline-offset: 2px; }
+.scenes-status { align-self: center; font-size: 13px; color: var(--muted); }
 
 /* The grid fills the screen: pads never scroll, and a pad's cell never moves (cell = its position in the PC deck) */
 #grid { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 4px 10px 12px;
@@ -197,15 +198,18 @@ async function loadScenes() {
     const key = JSON.stringify(s);
     if (key === scenesKey) return;  // redraw only on change, so scrolling and focus survive the polling
     scenesKey = key;
-    $("scenes").hidden = !s.scenes.length;
-    $("scenes").replaceChildren(...s.scenes.map((x) => {
+    $("scenes").hidden = s.status === "off";  // off = no token set on the PC; otherwise say why there are no buttons
+    const note = document.createElement("span");
+    note.className = "scenes-status";
+    note.textContent = s.status === "Connected" ? "Streamlabs has no scenes." : `Streamlabs scenes: ${s.status}`;
+    $("scenes").replaceChildren(...(s.scenes.length ? s.scenes.map((x) => {
       const b = document.createElement("button");
       b.className = "scene";
       b.textContent = x.name;
       b.setAttribute("aria-pressed", String(x.id === s.active));
       b.onclick = () => switchScene(x.id);
       return b;
-    }));
+    }) : [note]));
   } catch {}
 }
 async function switchScene(id) {
