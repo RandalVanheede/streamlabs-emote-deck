@@ -63,10 +63,8 @@ aside { flex: 1 1 340px; max-width: 400px; background: var(--panel); border-radi
 .stage { height: 170px; border-radius: 18px; display: flex; align-items: center; justify-content: center; overflow: hidden;
   background: repeating-conic-gradient(#2C2842 0% 25%, #312C4A 0% 50%) 0 0 / 22px 22px; }
 .stage img { display: block; width: 120px; height: 120px; object-fit: contain; }
-.title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
 h2 { margin: 0; font-size: 24px; font-weight: 750; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.title span { font-size: 13px; color: var(--muted); white-space: nowrap; }
-#sel-name { all: unset; flex: 1; min-width: 0; font-size: 24px; font-weight: 750; letter-spacing: -0.01em; padding: 2px 6px;
+#sel-name { all: unset; min-width: 0; font-size: 22px; font-weight: 750; letter-spacing: -0.01em; padding: 2px 6px;
   margin-left: -6px; border-radius: 8px; user-select: text; }
 #sel-name:hover { background: var(--raised); }
 #sel-name:focus-visible { background: var(--well); outline: 2px solid var(--led); }
@@ -92,9 +90,40 @@ section { display: flex; flex-direction: column; gap: 10px; }
 .fader::-moz-range-thumb { width: 22px; height: 34px; border: 0; border-radius: 6px;
   background: linear-gradient(180deg, #F4F1FB 0%, #B9B3CF 48%, #8F88AA 52%, #D2CDE3 100%); }
 .fader:disabled { opacity: .4; }
+.val { width: 64px; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; }
+.val small { display: block; font-size: 11px; color: var(--muted); }
+.reset { padding: 4px 8px; font-size: 12px; }
+
+/* Position: a tiny screen with 9 spots, plus random / the app-wide default */
+.pos { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.pos-grid { display: grid; grid-template-columns: repeat(3, 34px); gap: 6px; padding: 8px; border-radius: 12px;
+  background: var(--well); box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
+.pos-grid input { -webkit-appearance: none; appearance: none; width: 34px; height: 22px; margin: 0; border-radius: 6px;
+  background: var(--raised); cursor: pointer; }
+.pos-grid input:hover { background: var(--raised-hi); }
+.pos-grid input:checked { background: var(--led); box-shadow: 0 0 10px rgba(255,178,62,.5); }
+.pos-grid input:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
+.pos-other { display: flex; flex-direction: column; gap: 10px; }
 
 #scenes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-#chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.group-h { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+/* Inspector, option A: preview, name and Fire stay put; tabs swap the settings below */
+.head { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.head .stage { width: 110px; height: 110px; flex: none; }
+.head .stage img { width: 80px; height: 80px; }
+.head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#sel-file { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#summary { font-size: 12px; color: var(--text-2); line-height: 1.4; }
+.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 12px; background: var(--well); }
+.tab { all: unset; text-align: center; padding: 9px 0; border-radius: 9px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+.tab:hover { background: var(--raised); }
+.tab[aria-selected="true"] { background: var(--raised-hi); color: var(--text); font-weight: 650; }
+.tab:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
+[role="tabpanel"] { display: flex; flex-direction: column; gap: 16px; }
+.foot { display: flex; justify-content: flex-end; padding-top: 8px; border-top: 1px solid var(--raised); }
+.foot .remove { padding: 4px 6px; font-size: 12px; }
 .chip { all: unset; cursor: pointer; padding: 7px 12px; border-radius: 999px; font-size: 13px; background: var(--raised); color: #D9D4EA; }
 .chip:hover { background: var(--raised-hi); }
 .chip:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
@@ -204,10 +233,22 @@ select.field { cursor: pointer; }
   </section>
 
   <aside id="inspector" aria-label="Pad settings" hidden>
-    <div class="stage"><div id="preview"><div class="face" id="preview-face"><img id="preview-img" alt=""></div></div></div>
-    <div class="title"><input id="sel-name" aria-label="Emote name (rename)" maxlength="40" spellcheck="false"><span id="sel-file"></span></div>
-    <section aria-labelledby="snd-h">
-      <h3 id="snd-h">Sound</h3>
+    <div class="head">
+      <div class="stage"><div id="preview"><div class="face" id="preview-face"><img id="preview-img" alt=""></div></div></div>
+      <div class="head-text">
+        <input id="sel-name" aria-label="Emote name (rename)" maxlength="40" spellcheck="false">
+        <span id="sel-file"></span>
+        <span id="summary"></span>
+      </div>
+    </div>
+    <button class="fire" id="fire">Fire on stream</button>
+    <div class="tabs" role="tablist" aria-label="Pad settings">
+      <button class="tab" role="tab" id="tab-effect" aria-controls="panel-effect">Effect</button>
+      <button class="tab" role="tab" id="tab-place" aria-controls="panel-place">Placement</button>
+      <button class="tab" role="tab" id="tab-sound" aria-controls="panel-sound">Sound</button>
+      <button class="tab" role="tab" id="tab-chat" aria-controls="panel-chat">Chat</button>
+    </div>
+    <section role="tabpanel" id="panel-sound" aria-labelledby="tab-sound">
       <div class="sound" id="sound-row">
         <button class="ghost" id="play" aria-label="Play sound" style="padding: 8px">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
@@ -223,7 +264,7 @@ select.field { cursor: pointer; }
         <output id="vol-out" for="vol"></output>
       </div>
     </section>
-    <section aria-labelledby="cmd-h">
+    <section role="tabpanel" id="panel-chat" aria-labelledby="tab-chat">
       <h3 id="cmd-h"><label for="cmd">Chat command</label></h3>
       <div class="row" style="gap: 0">
         <span style="padding: 9px 4px 9px 12px; border-radius: 10px 0 0 10px; background: var(--well); color: var(--muted); font-size: 13px">!</span>
@@ -231,47 +272,66 @@ select.field { cursor: pointer; }
       </div>
       <label class="check" style="min-width: 0; margin-top: 8px"><input type="checkbox" id="e-chat"> Chat can use it</label>
     </section>
-    <section aria-labelledby="anim-h">
-      <h3 id="anim-h">Motion</h3>
-      <div id="chips" role="group" aria-labelledby="anim-h"></div>
+    <section role="tabpanel" id="panel-effect" aria-labelledby="tab-effect">
+      <div id="chips" role="group" aria-label="Motion" style="display: flex; flex-direction: column; gap: 10px"></div>
+      <h3 id="color-h" class="group-h">Color</h3>
+      <div id="color-chips" class="chips" role="group" aria-labelledby="color-h"></div>
     </section>
-    <section aria-labelledby="color-h">
-      <h3 id="color-h">Color effect</h3>
-      <div id="color-chips" role="group" aria-labelledby="color-h"></div>
-    </section>
-    <section aria-labelledby="look-h">
-      <h3 id="look-h">On screen</h3>
+    <section role="tabpanel" id="panel-place" aria-labelledby="tab-place">
       <div class="row">
         <label for="e-speed">Speed</label>
         <input id="e-speed" class="fader" type="range" min="0.25" max="4" step="0.25">
-        <output id="e-speed-out" for="e-speed" style="width: 44px; text-align: right; font-size: 14px"></output>
+        <output id="e-speed-out" for="e-speed" class="val"></output>
       </div>
       <div class="row">
-        <label for="e-size">Size (px)</label>
-        <input id="e-size" class="field" type="number" min="64" max="1024" step="16">
+        <label for="e-size">Size</label>
+        <input id="e-size" class="fader" type="range" min="64" max="1024" step="16">
+        <output id="e-size-out" for="e-size" class="val"></output>
+        <button class="ghost reset" id="e-size-reset" title="Use the size from Settings → Overlay">Default</button>
       </div>
       <div class="row">
-        <label for="e-duration">Display time (s)</label>
-        <input id="e-duration" class="field" type="number" min="1" max="15" step="0.5">
-      </div>
-      <div class="row">
-        <label for="e-position">Position</label>
-        <select id="e-position" class="field"></select>
+        <label for="e-duration">Display time</label>
+        <input id="e-duration" class="fader" type="range" min="1" max="15" step="0.5">
+        <output id="e-duration-out" for="e-duration" class="val"></output>
+        <button class="ghost reset" id="e-duration-reset" title="Use the display time from Settings → Overlay">Default</button>
       </div>
       <div class="row">
         <label for="e-count">Copies</label>
-        <input id="e-count" class="field" type="number" min="1" max="10" step="1">
+        <input id="e-count" class="fader" type="range" min="1" max="10" step="1">
+        <output id="e-count-out" for="e-count" class="val"></output>
       </div>
       <div class="row">
-        <label for="e-rotate">Tilt (°)</label>
-        <input id="e-rotate" class="field" type="number" min="-180" max="180" step="5">
+        <label for="e-rotate">Tilt</label>
+        <input id="e-rotate" class="fader" type="range" min="-180" max="180" step="5">
+        <output id="e-rotate-out" for="e-rotate" class="val"></output>
+      </div>
+      <div class="row">
+        <span id="pos-h" style="font-size: 13px; color: var(--muted); min-width: 110px">Position</span>
+        <div class="pos" id="e-position" role="radiogroup" aria-labelledby="pos-h">
+          <div class="pos-grid">
+            <input type="radio" name="e-pos" value="top-left" aria-label="Top left">
+            <input type="radio" name="e-pos" value="top" aria-label="Top">
+            <input type="radio" name="e-pos" value="top-right" aria-label="Top right">
+            <input type="radio" name="e-pos" value="left" aria-label="Left">
+            <input type="radio" name="e-pos" value="center" aria-label="Centre">
+            <input type="radio" name="e-pos" value="right" aria-label="Right">
+            <input type="radio" name="e-pos" value="bottom-left" aria-label="Bottom left">
+            <input type="radio" name="e-pos" value="bottom" aria-label="Bottom">
+            <input type="radio" name="e-pos" value="bottom-right" aria-label="Bottom right">
+          </div>
+          <div class="pos-other">
+            <label class="check"><input type="radio" name="e-pos" value="random"> Random spot</label>
+            <label class="check"><input type="radio" name="e-pos" value=""> <span id="e-pos-default"></span></label>
+          </div>
+        </div>
+      </div>
+      <div class="row">
         <label class="check" style="min-width: 0"><input type="checkbox" id="e-mirror"> Mirror</label>
       </div>
       <label class="check" style="min-width: 0"><input type="checkbox" id="e-both-ways"> Walk, run, fly by and throw also go right to left</label>
-      <p style="margin: 0; font-size: 12px; color: var(--muted)">Empty size, display time or position use Settings → Overlay. More than one copy appears at random spots.</p>
+      <p style="margin: 0; font-size: 12px; color: var(--muted)">Default uses Settings → Overlay. More than one copy appears at random spots.</p>
     </section>
-    <button class="fire" id="fire">Fire on stream</button>
-    <button class="ghost remove" id="remove"></button>
+    <div class="foot"><button class="ghost remove" id="remove"></button></div>
   </aside>
 </main>
 
@@ -492,8 +552,8 @@ const $ = (id) => document.getElementById(id);
 const enc = encodeURIComponent;
 const stem = (f) => f.replace(/\.[^.]+$/, "");
 const pretty = (a) => (a === "none" ? "None" : a[0].toUpperCase() + a.slice(1).replace("-", " "));
-let emotes = [], animations = [], colors = [], positions = [], selected = null;
-const POSITION_NAMES = { center: "Centre", random: "Random spot", top: "Top", bottom: "Bottom", "top-left": "Top left",
+let emotes = [], animations = [], colors = [], selected = null;
+const POSITION_NAMES = { center: "Centre", random: "Random spot", top: "Top", bottom: "Bottom", left: "Left", right: "Right", "top-left": "Top left",
   "top-right": "Top right", "bottom-left": "Bottom left", "bottom-right": "Bottom right" };
 
 async function api(method, path, body, contentType) {
@@ -570,6 +630,30 @@ function renderDeck() {
   deck.append(add);
 }
 
+const MOTION_GROUPS = { "Across the screen": ["walk", "run", "fly-by", "throw"],
+  "Come and go": ["drop", "peek", "grow", "shrink", "zoom", "float", "spiral-out"] };
+const TABS = ["effect", "place", "sound", "chat"];
+let tab = TABS.includes(localStorage.getItem("deck-tab")) ? localStorage.getItem("deck-tab") : "effect";  // stays when switching pads
+function showTab(name) {
+  tab = name;
+  localStorage.setItem("deck-tab", name);
+  for (const t of TABS) {
+    $("tab-" + t).setAttribute("aria-selected", String(t === name));
+    $("tab-" + t).tabIndex = t === name ? 0 : -1;
+    $("panel-" + t).hidden = t !== name;
+  }
+}
+for (const t of TABS) {
+  $("tab-" + t).onclick = () => showTab(t);
+  $("tab-" + t).onkeydown = (ev) => {  // arrow keys move between tabs (WAI-ARIA tabs pattern)
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+    if (!step) return;
+    const next = TABS[(TABS.indexOf(t) + step + TABS.length) % TABS.length];
+    showTab(next);
+    $("tab-" + next).focus();
+  };
+}
+
 function renderInspector() {
   const e = emotes.find((x) => x.filename === selected);
   $("inspector").hidden = !e;
@@ -601,13 +685,21 @@ function renderInspector() {
   $("vol").value = e.volume;
   $("vol").disabled = !e.sound;
   $("vol-out").textContent = e.volume + "%";
-  $("chips").replaceChildren(...animations.map((a) => {
-    const chip = document.createElement("button");
-    chip.className = "chip";
-    chip.textContent = pretty(a);
-    chip.setAttribute("aria-pressed", String(a === e.animation));
-    chip.onclick = () => update({ animation: a });
-    return chip;
+  // Motions in three groups; anything not listed under the last two counts as "in place", so a new motion still shows
+  const grouped = Object.values(MOTION_GROUPS).flat();
+  const groups = { "In place": animations.filter((a) => !grouped.includes(a)), ...MOTION_GROUPS };
+  $("chips").replaceChildren(...Object.entries(groups).flatMap(([title, list]) => {
+    const head = Object.assign(document.createElement("h3"), { className: "group-h", textContent: title });
+    const row = Object.assign(document.createElement("div"), { className: "chips" });
+    row.append(...list.filter((a) => animations.includes(a)).map((a) => {
+      const chip = document.createElement("button");
+      chip.className = "chip";
+      chip.textContent = pretty(a);
+      chip.setAttribute("aria-pressed", String(a === e.animation));
+      chip.onclick = () => update({ animation: a });
+      return chip;
+    }));
+    return [head, row];
   }));
   $("color-chips").replaceChildren(...colors.map((c) => {
     const chip = document.createElement("button");
@@ -617,21 +709,21 @@ function renderInspector() {
     chip.onclick = () => update({ color: c });
     return chip;
   }));
-  $("e-speed").value = e.speed;
-  $("e-speed-out").textContent = e.speed + "×";
-  $("e-size").value = e.size ?? "";
-  $("e-size").placeholder = `${settings.size} (default)`;
-  $("e-duration").value = e.duration ?? "";
-  $("e-duration").placeholder = `${settings.duration} (default)`;
-  $("e-position").replaceChildren(new Option(`Default (${POSITION_NAMES[settings.position]})`, ""),
-    ...positions.map((x) => new Option(POSITION_NAMES[x] || x, x)));
-  $("e-position").value = e.position ?? "";
-  $("e-count").value = e.count;
-  $("e-rotate").value = e.rotate;
+  for (const [key, fallback] of [["speed"], ["size", settings.size], ["duration", settings.duration], ["count"], ["rotate"]]) {
+    $("e-" + key).value = e[key] ?? fallback;
+    showValue(key, e[key] == null);
+    if ($(`e-${key}-reset`)) $(`e-${key}-reset`).hidden = e[key] == null;
+  }
+  $("e-pos-default").textContent = `Default (${POSITION_NAMES[settings.position]})`;
+  document.querySelectorAll('[name="e-pos"]').forEach((r) => (r.checked = r.value === (e.position ?? "")));
   $("e-mirror").checked = e.mirror;
   $("e-both-ways").checked = e.both_ways;
   $("e-both-ways").disabled = !["walk", "run", "fly-by", "throw"].includes(e.animation);
   $("remove").textContent = `Remove ${stem(e.filename)} from deck`;
+  const effects = [e.animation, e.color].filter((x) => x !== "none").map(pretty);
+  $("summary").textContent = [effects.join(" + ") || "No effect", POSITION_NAMES[e.position ?? settings.position],
+    e.sound ? `sound ${e.volume}%` : "no sound", e.chat ? "!" + e.command : "not in chat"].join(" · ");
+  showTab(tab);
 }
 
 async function fire(filename, pad) {
@@ -692,14 +784,19 @@ $("vol").oninput = () => ($("vol-out").textContent = $("vol").value + "%");
 $("vol").onchange = () => update({ volume: Number($("vol").value) });
 $("cmd").onchange = () => update({ command: $("cmd").value.trim() });
 $("e-chat").onchange = () => update({ chat: $("e-chat").checked });
-const numberOrNull = (input) => (input.value.trim() === "" ? null : Number(input.value));  // empty = app-wide default
-$("e-speed").oninput = () => ($("e-speed-out").textContent = $("e-speed").value + "×");
-$("e-speed").onchange = () => update({ speed: Number($("e-speed").value) });
-$("e-size").onchange = () => update({ size: numberOrNull($("e-size")) });
-$("e-duration").onchange = () => update({ duration: numberOrNull($("e-duration")) });
-$("e-position").onchange = () => update({ position: $("e-position").value || null });
-$("e-count").onchange = () => update({ count: Number($("e-count").value) });
-$("e-rotate").onchange = () => update({ rotate: Number($("e-rotate").value) });
+// Slider readouts; size and display time say "default" while they follow Settings → Overlay (stored as null)
+const UNITS = { speed: (v) => v + "×", size: (v) => v + " px", duration: (v) => v + " s", count: (v) => v, rotate: (v) => v + "°" };
+function showValue(key, isDefault = false) {
+  const out = $(`e-${key}-out`);
+  out.textContent = UNITS[key]($("e-" + key).value);
+  if (isDefault) out.append(Object.assign(document.createElement("small"), { textContent: "default" }));
+}
+for (const key of Object.keys(UNITS)) {
+  $("e-" + key).oninput = () => showValue(key);
+  $("e-" + key).onchange = () => update({ [key]: Number($("e-" + key).value) });
+  if ($(`e-${key}-reset`)) $(`e-${key}-reset`).onclick = () => update({ [key]: null });
+}
+$("e-position").onchange = (ev) => update({ position: ev.target.value || null });
 $("e-mirror").onchange = () => update({ mirror: $("e-mirror").checked });
 $("e-both-ways").onchange = () => update({ both_ways: $("e-both-ways").checked });
 $("fire").onclick = () => fire(selected, [...document.querySelectorAll(".pad")].find((p) => p.classList.contains("selected")));
@@ -1000,7 +1097,7 @@ async function loadScenes() {
 async function pollOverlay() {
   try {
     const info = await api("GET", "/info");
-    ({ animations, colors, positions } = info);
+    ({ animations, colors } = info);
     $("overlay-url").value = info.overlay_url;
     $("led").classList.toggle("on", info.overlays > 0);
     $("status-text").textContent = info.overlays ? "Overlay connected" : "No overlay open";

@@ -17,7 +17,7 @@ ANIMATIONS = (
     "drop", "peek", "throw", "spiral-out", "fly-by",
 )  # must match .fx-* classes in the overlay
 COLORS = ("none", "rainbow", "flash")  # must match .c-* classes in the overlay
-POSITIONS = ("center", "random", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right")
+POSITIONS = ("center", "random", "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right")
 MAX_FILE_SIZE_MB = 10  # max single file size
 SCREENS = ("starting", "brb", "ending", "offline", "bar")  # must match the screens in ui/screens.html
 BAR_ITEMS = ("cheer", "sub", "follow", "donation")

@@ -195,7 +195,7 @@ events.addEventListener("hello", (e) => {
   bootId = e.data;
 });
 // Where on screen [x, y] (0 = left/top, 1 = right/bottom); "random" picks a new spot per copy
-const ANCHORS = { center: [.5, .5], top: [.5, 0], bottom: [.5, 1], "top-left": [0, 0], "top-right": [1, 0],
+const ANCHORS = { center: [.5, .5], top: [.5, 0], bottom: [.5, 1], left: [0, .5], right: [1, .5], "top-left": [0, 0], "top-right": [1, 0],
                   "bottom-left": [0, 1], "bottom-right": [1, 1] };
 const EDGE = 16;  // px between an emote and the screen edge
 

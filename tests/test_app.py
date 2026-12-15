@@ -6,6 +6,7 @@ import http.client
 import http.server
 import io
 import json
+import re
 import socket
 import tempfile
 import threading
@@ -19,7 +20,7 @@ import websockets.asyncio.server
 from PIL import Image
 
 from emote_spawner.server import HTTPServerManager
-from emote_spawner.services.library import ANIMATIONS, COLORS
+from emote_spawner.services.library import ANIMATIONS, COLORS, POSITIONS
 
 
 def png_bytes(color) -> bytes:
@@ -265,6 +266,8 @@ def main():
     assert not missing, f"animations without overlay CSS: {missing}"
     missing = [c for c in COLORS[1:] if f".c-{c}" not in overlay]
     assert not missing, f"color effects without overlay CSS: {missing}"
+    missing = [p for p in POSITIONS if p != "random" and not re.search(rf'[ "]{p}"?: \[', overlay)]
+    assert not missing, f"positions without an overlay anchor: {missing}"
 
     # API refuses requests without the app's header (other websites) or with a foreign Host (DNS rebinding)
     assert status("GET", "/api/emotes", deck=False) == 403
@@ -334,7 +337,7 @@ def main():
     assert patch({"size": None, "position": None})["size"] is None
     ev = call("POST", "/api/spawn/kappa.png")
     assert (ev["size"], ev["position"], ev["color"]) == (320, "random", "rainbow"), ev
-    for bad in ({"size": 10}, {"speed": 0}, {"count": 0}, {"count": 1.5}, {"mirror": 1}, {"both_ways": "no"}, {"rotate": 200}, {"position": "left"},
+    for bad in ({"size": 10}, {"speed": 0}, {"count": 0}, {"count": 1.5}, {"mirror": 1}, {"both_ways": "no"}, {"rotate": 200}, {"position": "middle"},
                 {"color": "plaid"}, {"animation": "flash"}, {"duration": None, "bogus": 1}, {"command": 5}):
         assert status("PATCH", "/api/emotes/kappa.png", body=json.dumps(bad).encode(), headers={"Content-Type": "application/json"}) == 400, bad
     library = server.library  # decks from 0.2.0 stored "flash" as an animation; it is a color effect now
