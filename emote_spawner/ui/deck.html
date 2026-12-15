@@ -137,11 +137,28 @@ section { display: flex; flex-direction: column; gap: 10px; }
 .remove { align-self: center; background: transparent; color: var(--danger); }
 
 /* Settings dialog */
-dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); border: 0; border-radius: 24px; padding: 24px;
+dialog { width: min(920px, calc(100vw - 32px)); height: min(700px, calc(100vh - 48px)); border: 0; border-radius: 24px; padding: 0;
   background: var(--panel); color: var(--text); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
 dialog::backdrop { background: rgba(10,8,18,.6); }
-dialog form { display: flex; flex-direction: column; gap: 22px; }
-dialog h2 { font-size: 22px; }
+dialog h2 { font-size: 22px; padding: 0 10px 10px; }
+/* Settings: a menu on the left, one section at a time on the right (fixed size, so it doesn't jump between sections) */
+.settings { display: flex; height: 100%; }
+.side { width: 220px; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 24px 14px; background: var(--chassis); }
+.side-item { all: unset; padding: 10px 12px; border-radius: 10px; font-size: 14px; color: var(--text-2); cursor: pointer; }
+.side-item:hover { background: var(--raised); }
+.side-item[aria-selected="true"] { background: var(--raised-hi); color: var(--text); font-weight: 650; }
+.side-item:focus-visible { outline: 2px solid var(--led); outline-offset: 2px; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding: 0 10px; }
+.pages { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 28px 32px; }
+body:has(dialog[open]) { overflow: hidden; }  /* the deck behind a dialog never scrolls */
+.pages > section { gap: 14px; }
+.pages > section > h3 { font-size: 20px; font-weight: 750; color: var(--text); }
+@media (max-width: 700px) {  /* narrow window: the menu becomes a wrapping row above the section */
+  .settings { flex-direction: column; }
+  .side { width: auto; flex-direction: row; flex-wrap: wrap; padding: 16px; }
+  .side h2 { width: 100%; }
+  .side-foot { flex-direction: row; align-items: center; margin: 8px 0 0; width: 100%; justify-content: space-between; }
+}
 dialog p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .row > label { font-size: 13px; color: var(--muted); min-width: 110px; }
@@ -152,7 +169,6 @@ select.field { cursor: pointer; }
 #remote-qr { width: 200px; height: 200px; border-radius: 12px; background: #fff; image-rendering: pixelated; flex: none; }
 .check { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--led); cursor: pointer; }
-.dialog-actions { display: flex; justify-content: flex-end; }
 .swatch { width: 44px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
 .sched-row .field { flex: 0 1 auto; }
 
@@ -336,8 +352,15 @@ select.field { cursor: pointer; }
 </main>
 
 <dialog id="settings" aria-labelledby="settings-h">
-  <form method="dialog">
-    <h2 id="settings-h">Settings</h2>
+  <form method="dialog" class="settings">
+    <nav class="side" role="tablist" aria-orientation="vertical" aria-labelledby="settings-h" id="settings-menu">
+      <h2 id="settings-h">Settings</h2>
+      <div class="side-foot">
+        <p id="app-version"></p>
+        <button class="fire" style="height: 46px">Done</button>
+      </div>
+    </nav>
+    <div class="pages">
     <section aria-labelledby="ov-h">
       <h3 id="ov-h">Overlay</h3>
       <div class="row">
@@ -533,8 +556,7 @@ select.field { cursor: pointer; }
       <div class="row"><button type="button" class="ghost" id="new-token">Make new links</button>
         <p>Old links stop working right away.</p></div>
     </section>
-    <p id="app-version"></p>
-    <div class="dialog-actions"><button class="fire" style="width: auto; padding: 0 28px; height: 46px">Done</button></div>
+    </div>
   </form>
 </dialog>
 
@@ -998,6 +1020,41 @@ $("set-socket").onchange = async () => {
   setTimeout(pollOverlay, 1500);
 };
 $("sched-add").onclick = () => saveSetting({ schedule: [...settings.schedule, { day: 0, time: "19:00", weeks: "every" }] });
+// Settings menu: one entry per section, named after its heading; the last one opened comes back next time
+const pages = [...document.querySelectorAll(".pages > section")];
+let page = Number(localStorage.getItem("settings-page")) || 0;
+function showPage(i) {
+  page = i;
+  localStorage.setItem("settings-page", i);
+  pages.forEach((sec, j) => {
+    sec.hidden = j !== i;
+    menuItems[j].setAttribute("aria-selected", String(j === i));
+    menuItems[j].tabIndex = j === i ? 0 : -1;
+  });
+  document.querySelector(".pages").scrollTop = 0;
+}
+const menuItems = pages.map((sec, i) => {
+  const item = Object.assign(document.createElement("button"), { type: "button", className: "side-item", id: "menu-" + i,
+    textContent: sec.querySelector("h3").textContent });
+  sec.id ||= "page-" + i;
+  sec.setAttribute("role", "tabpanel");
+  sec.setAttribute("aria-labelledby", item.id);
+  item.setAttribute("role", "tab");
+  item.setAttribute("aria-controls", sec.id);
+  item.onclick = () => showPage(i);
+  item.onkeydown = (ev) => {  // arrow keys move through the menu (WAI-ARIA tabs pattern)
+    const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    const next = (i + step + pages.length) % pages.length;
+    showPage(next);
+    menuItems[next].focus();
+  };
+  return item;
+});
+$("settings-menu").querySelector(".side-foot").before(...menuItems);
+showPage(Math.min(page, pages.length - 1));
+
 $("open-settings").onclick = async () => {
   settings = await api("GET", "/settings");
   renderSettings();
