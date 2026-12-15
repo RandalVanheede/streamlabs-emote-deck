@@ -867,7 +867,7 @@ class HTTPServerManager:
 
     async def _watch_mic(self):
         """20 times a second: talking from when the level reaches the threshold until it stayed below it for TALK_HOLD."""
-        quiet_since = None
+        quiet_since, sent = None, 0.0
         while True:
             await asyncio.sleep(0.05)
             now = time.monotonic()
@@ -878,6 +878,11 @@ class HTTPServerManager:
                 quiet_since = quiet_since or now
                 if now - quiet_since >= TALK_HOLD:
                     self._set_talking(False)
+            # how loud above the threshold (0 to 1, full at 30 above it): the page moves the avatar with each syllable
+            voice = round(min(1.0, max(0.0, (self.mic.level - self._threshold) / 30)), 2) if self._talking else 0.0
+            if abs(voice - sent) >= 0.05 or (voice == 0 and sent):
+                sent = voice
+                self._push_tuber({"voice": voice})
 
     def _set_talking(self, talking: bool):
         if talking != self._talking:
@@ -888,7 +893,8 @@ class HTTPServerManager:
         """Everything the PNGtuber page shows; sent on connect and after every settings change."""
         cfg = self.library.app_settings()["pngtuber"]
         return {"frames": {f: cfg[f] and f"/pngtuber/frame/{f}/{cfg[f]}" for f in PNGTUBER_FRAMES},
-                "bounce": cfg["bounce"], "sway": cfg["sway"], "sparkles": cfg["sparkles"], "talking": self._talking}
+                "motion": cfg["motion"], "intensity": cfg["intensity"], "speed": cfg["speed"], "sparkles": cfg["sparkles"],
+                "talking": self._talking}
 
     def _push_tuber(self, message: dict):
         """Send to every open PNGtuber page. Must run on the server loop."""

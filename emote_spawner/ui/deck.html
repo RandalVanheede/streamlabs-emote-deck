@@ -532,11 +532,24 @@ select.field { cursor: pointer; }
       <div id="tuber-frames" style="display: flex; flex-direction: column; gap: 8px"></div>
       <p id="tuber-upload-status" role="status"></p>
       <label class="check"><input type="checkbox" id="tuber-cutout"> Remove background when uploading (for images that aren't transparent)</label>
-      <label class="check"><input type="checkbox" id="tuber-bounce"> Bounce while talking</label>
-      <label class="check"><input type="checkbox" id="tuber-sway"> Sway while talking (tilts and squashes a little)</label>
+      <div class="row">
+        <label for="tuber-motion">Motion while talking</label>
+        <select id="tuber-motion" class="field"></select>
+      </div>
+      <div class="row">
+        <label for="tuber-intensity">Intensity</label>
+        <input id="tuber-intensity" class="fader" type="range" min="10" max="200" step="10">
+        <output id="tuber-intensity-out" for="tuber-intensity" style="width: 60px; text-align: right; font-size: 14px"></output>
+      </div>
+      <div class="row">
+        <label for="tuber-speed">Speed</label>
+        <input id="tuber-speed" class="fader" type="range" min="0.5" max="2" step="0.25">
+        <output id="tuber-speed-out" for="tuber-speed" style="width: 60px; text-align: right; font-size: 14px"></output>
+      </div>
+      <p>The motion follows your voice: louder moves more. When you stop, it eases back to rest.</p>
       <label class="check"><input type="checkbox" id="tuber-sparkles"> Sparkles while talking</label>
       <label class="check"><input type="checkbox" id="tuber-hop"> Hop when an emote fires</label>
-      <p>Idle is needed; the others are optional. Without a talking image the avatar only bounces, without blink images it doesn't blink.</p>
+      <p>Idle is needed; the others are optional. Without a talking image the avatar only moves, without blink images it doesn't blink.</p>
     </section>
     <section aria-labelledby="cd-h">
       <h3 id="cd-h">Cooldowns</h3>
@@ -942,6 +955,8 @@ function renderSettings() {
 }
 
 // PNGtuber
+const TUBER_MOTIONS = { bounce: "Bounce", hop: "Hop", jelly: "Jelly", squash: "Squash & stretch", bob: "Bob", tilt: "Tilt", nod: "Nod",
+  pop: "Pop", shake: "Shake", float: "Float up", dance: "Dance", none: "No motion" };
 const TUBER_FRAMES = { idle: "Idle", talk: "Talking", idle_blink: "Blink", talk_blink: "Talking + blink" };
 let tuberFrame = null;
 function renderTuber() {
@@ -949,8 +964,12 @@ function renderTuber() {
   $("tuber-on").checked = t.enabled;
   $("tuber-threshold").value = t.threshold;
   $("tuber-level").querySelector("b").style.left = t.threshold + "%";
-  $("tuber-bounce").checked = t.bounce;
-  $("tuber-sway").checked = t.sway;
+  if (!$("tuber-motion").options.length) $("tuber-motion").append(...Object.entries(TUBER_MOTIONS).map(([v, n]) => new Option(n, v)));
+  $("tuber-motion").value = t.motion;
+  $("tuber-intensity").value = t.intensity;
+  $("tuber-intensity-out").textContent = t.intensity + " %";
+  $("tuber-speed").value = t.speed;
+  $("tuber-speed-out").textContent = t.speed + "×";
   $("tuber-sparkles").checked = t.sparkles;
   $("tuber-hop").checked = t.hop;
   if (!t.enabled) $("tuber-level").querySelector("i").style.width = "0";
@@ -988,8 +1007,11 @@ $("tuber-on").onchange = () => saveTuber({ enabled: $("tuber-on").checked });
 $("tuber-mic").onchange = () => saveTuber({ mic: $("tuber-mic").value });
 $("tuber-threshold").oninput = () => ($("tuber-level").querySelector("b").style.left = $("tuber-threshold").value + "%");
 $("tuber-threshold").onchange = () => saveTuber({ threshold: Number($("tuber-threshold").value) });
-$("tuber-bounce").onchange = () => saveTuber({ bounce: $("tuber-bounce").checked });
-$("tuber-sway").onchange = () => saveTuber({ sway: $("tuber-sway").checked });
+$("tuber-motion").onchange = () => saveTuber({ motion: $("tuber-motion").value });
+$("tuber-intensity").oninput = () => ($("tuber-intensity-out").textContent = $("tuber-intensity").value + " %");
+$("tuber-intensity").onchange = () => saveTuber({ intensity: Number($("tuber-intensity").value) });
+$("tuber-speed").oninput = () => ($("tuber-speed-out").textContent = $("tuber-speed").value + "×");
+$("tuber-speed").onchange = () => saveTuber({ speed: Number($("tuber-speed").value) });
 $("tuber-sparkles").onchange = () => saveTuber({ sparkles: $("tuber-sparkles").checked });
 $("tuber-hop").onchange = () => saveTuber({ hop: $("tuber-hop").checked });
 $("pick-tuber").onchange = async (ev) => {

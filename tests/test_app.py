@@ -725,6 +725,9 @@ def main():
     assert 45 < level_of(quiet) < 55, level_of(quiet)  # -30 dBFS sine: halfway between -60 and 0
     page = urllib.request.urlopen(base + "/pngtuber").read().decode()
     assert all(f'data-frame="{f}"' in page for f in ("idle", "talk", "idle_blink", "talk_blink")), "frame missing from pngtuber.html"
+    from emote_spawner.services.library import PNGTUBER_MOTIONS
+    missing = [m for m in PNGTUBER_MOTIONS if f"\n  {m}: [" not in page]
+    assert not missing, f"PNGtuber motions without a MOTIONS entry: {missing}"
 
     class FakeMic:
         level, status, opened = 0.0, "off", []
@@ -744,7 +747,7 @@ def main():
 
     threading.Thread(target=listen_tuber, daemon=True).start()
     assert wait_for(lambda: tuber and call("GET", "/api/info")["pngtubers"] == 1)
-    assert tuber[0] == {"frames": {"idle": "", "talk": "", "idle_blink": "", "talk_blink": ""}, "bounce": True, "sway": False, "sparkles": False, "talking": False}, tuber[0]
+    assert tuber[0] == {"frames": {"idle": "", "talk": "", "idle_blink": "", "talk_blink": ""}, "motion": "bounce", "intensity": 100, "speed": 1, "sparkles": False, "talking": False}, tuber[0]
     assert not mic.opened and call("GET", "/api/info")["mic"] == "off"  # never opened while off
     idle = call("POST", "/api/pngtuber/frame/idle?filename=me.png", body=png_bytes("blue"))["pngtuber"]["idle"]
     assert wait_for(lambda: tuber[-1].get("frames", {}).get("idle") == f"/pngtuber/frame/idle/{idle}")
@@ -756,15 +759,18 @@ def main():
     assert status("POST", "/api/pngtuber/frame/talk?filename=me.png", body=b"nope") == 400
     assert status("POST", "/api/pngtuber/frame/talk?filename=me.png", body=png_bytes("red"), deck=False) == 403
     tcfg = call("GET", "/api/settings")["pngtuber"]
-    stored = json.loads((lib / "settings.json").read_text())  # settings.json from 0.7.0, before sway and sparkles existed
-    stored["pngtuber"] = {k: v for k, v in tcfg.items() if k not in ("sway", "sparkles")}
+    stored = json.loads((lib / "settings.json").read_text())  # settings.json from 0.7.0: bounce on/off, no motion or sparkles
+    stored["pngtuber"] = {**{k: v for k, v in tcfg.items() if k not in ("motion", "intensity", "speed", "sparkles")}, "bounce": False}
     (lib / "settings.json").write_text(json.dumps(stored))
     tcfg = call("GET", "/api/settings")["pngtuber"]
-    assert (tcfg["sway"], tcfg["sparkles"]) == (False, False)
+    assert (tcfg["motion"], tcfg["intensity"], tcfg["sparkles"]) == ("none", 100, False) and "bounce" not in tcfg, tcfg
+    assert patch_settings({"pngtuber": {**tcfg, "motion": "dance", "intensity": 150, "speed": 1.5}})["pngtuber"]["motion"] == "dance"
+    assert wait_for(lambda: tuber[-1].get("motion") == "dance" and tuber[-1]["speed"] == 1.5)
     assert patch_settings({"pngtuber": {**tcfg, "sparkles": True}})["pngtuber"]["sparkles"]
     assert wait_for(lambda: tuber[-1].get("sparkles") is True)
     tcfg = {**tcfg, "sparkles": False}
-    for bad in ({**tcfg, "threshold": 101}, {**tcfg, "threshold": 0}, {**tcfg, "enabled": "yes"}, {**tcfg, "idle": "../settings.json"}, {"enabled": True}):
+    for bad in ({**tcfg, "motion": "spin"}, {**tcfg, "intensity": 5}, {**tcfg, "speed": 3}, {**tcfg, "bounce": True},
+                {**tcfg, "threshold": 101}, {**tcfg, "threshold": 0}, {**tcfg, "enabled": "yes"}, {**tcfg, "idle": "../settings.json"}, {"enabled": True}):
         assert status("PATCH", "/api/settings", body=json.dumps({"pngtuber": bad}).encode(), headers={"Content-Type": "application/json"}) == 400, bad
     patch_settings({"pngtuber": {**tcfg, "enabled": True, "mic": "USB mic", "threshold": 40}})
     assert mic.opened == ["USB mic"] and call("GET", "/api/info")["mic"] == "Listening."
@@ -772,11 +778,13 @@ def main():
     time.sleep(0.2)
     assert not call("GET", "/api/pngtuber/level")["talking"]
     mic.level = 41
-    assert wait_for(lambda: tuber[-1] == {"talking": True}) and call("GET", "/api/pngtuber/level") == {"level": 41, "talking": True, "status": "Listening."}
+    assert wait_for(lambda: {"talking": True} in tuber) and call("GET", "/api/pngtuber/level") == {"level": 41, "talking": True, "status": "Listening."}
+    mic.level = 71
+    assert wait_for(lambda: {"voice": 1.0} in tuber)  # 30 above the threshold: full voice
     mic.level = 5
     time.sleep(0.1)
     assert call("GET", "/api/pngtuber/level")["talking"]  # held for a moment between words
-    assert wait_for(lambda: tuber[-1] == {"talking": False})
+    assert wait_for(lambda: {"talking": False} in tuber and {"voice": 0.0} in tuber)
     patch_settings({"pngtuber": {**tcfg, "enabled": False}})
     assert call("GET", "/api/info")["mic"] == "off"
     call("POST", "/api/emotes?filename=hop.png", png_bytes("red"))

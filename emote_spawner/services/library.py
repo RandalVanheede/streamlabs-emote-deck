@@ -24,8 +24,10 @@ BAR_ITEMS = ("cheer", "sub", "follow", "donation")
 DEFAULT_PULLER = {"image": "", "size": 21, "x": 50, "y": 0}  # transition character: uploaded file ("" = built-in mascot), vw / % / vw
 DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
 PNGTUBER_FRAMES = ("idle", "talk", "idle_blink", "talk_blink")  # uploaded file names, "" = none
-# enabled opens the mic; mic "" = system default; bounce while talking; hop when an emote fires
-DEFAULT_PNGTUBER = {**{f: "" for f in PNGTUBER_FRAMES}, "enabled": False, "mic": "", "threshold": 30, "bounce": True, "sway": False, "sparkles": False, "hop": True}
+PNGTUBER_MOTIONS = ("bounce", "hop", "jelly", "squash", "bob", "tilt", "nod", "pop", "shake", "float", "dance", "none")  # must match MOTIONS in ui/pngtuber.html
+# enabled opens the mic; mic "" = system default; motion while talking at intensity % and speed ×; hop when an emote fires
+DEFAULT_PNGTUBER = {**{f: "" for f in PNGTUBER_FRAMES}, "enabled": False, "mic": "", "threshold": 30,
+                    "motion": "bounce", "intensity": 100, "speed": 1, "sparkles": False, "hop": True}
 
 
 # App-wide settings (settings.json): default value and validator per key. "token" is managed by the library itself.
@@ -85,8 +87,9 @@ SETTINGS = {
     "pngtuber": (DEFAULT_PNGTUBER, lambda v: isinstance(v, dict) and set(v) == set(DEFAULT_PNGTUBER)
                  and all(isinstance(v[f], str) and len(v[f]) <= 200 and "/" not in v[f] and "\\" not in v[f] for f in PNGTUBER_FRAMES)
                  and isinstance(v["mic"], str) and len(v["mic"]) <= 200 and _number(1, 100)(v["threshold"])
-                 and all(isinstance(v[k], bool) for k in ("enabled", "bounce", "sway", "sparkles", "hop")),
-                 "PNGtuber: uploaded images (or none), a microphone name, threshold 1 to 100 (0 would count silence as talking), and on/off switches"),
+                 and v["motion"] in PNGTUBER_MOTIONS and _number(10, 200)(v["intensity"]) and _number(0.5, 2)(v["speed"])
+                 and all(isinstance(v[k], bool) for k in ("enabled", "sparkles", "hop")),
+                 "PNGtuber: uploaded images (or none), a microphone name, a known motion, intensity 10 to 200, speed 0.5 to 2, threshold 1 to 100 (0 would count silence as talking), and on/off switches"),
 }
 
 def _optional(valid):
@@ -290,6 +293,8 @@ class Library:
         for k in ("pngtuber",):  # keys added in a later version get their default, so older settings.json stays valid
             if isinstance(stored.get(k), dict):
                 merged[k] = {**copy.deepcopy(SETTINGS[k][0]), **{a: b for a, b in stored[k].items() if a in SETTINGS[k][0]}}
+        if stored.get("pngtuber", {}).get("bounce") is False and "motion" not in stored["pngtuber"]:  # 0.7.0 had a bounce on/off
+            merged["pngtuber"]["motion"] = "none"
         return merged
 
     def update_app_settings(self, changes: dict) -> dict:

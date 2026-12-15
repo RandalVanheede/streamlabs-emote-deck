@@ -6,61 +6,83 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
   /* the avatar fills the source's height, standing on its bottom edge */
-  #hop, #bob, #sway, #sparkles { position: absolute; inset: 0; }
-  #bob.bounce.talking { animation: bob 0.32s ease-in-out infinite alternate; }
-  @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-2.5%); } }
-  /* gentle head tilt with a little squash and stretch, from the feet */
-  #sway { transform-origin: 50% 100%; }
-  #sway.on.talking { animation: sway 0.9s ease-in-out infinite; }
-  @keyframes sway {
-    0%, 100% { transform: rotate(0) scale(1, 1); }
-    25% { transform: rotate(-1.6deg) scale(1.012, 0.988); }
-    75% { transform: rotate(1.6deg) scale(0.988, 1.012); }
-  }
+  #hop, #move, #sparkles { position: absolute; inset: 0; }
+  #move { transform-origin: 50% 100%; }  /* tilts and squashes from the feet */
   .sparkle { position: absolute; width: 5%; aspect-ratio: 1; translate: -50% -50%;
              clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
              animation: twinkle 0.8s ease-in-out forwards; }
   @keyframes twinkle { from { transform: scale(0) rotate(0); opacity: 1; } 45% { transform: scale(1) rotate(45deg); opacity: 1; }
                        to { transform: scale(0) rotate(90deg); opacity: 0; } }
   img { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
-  img[hidden] { display: none; }
+  img { opacity: 0; transition: opacity 0.1s; }  /* frames crossfade instead of snapping */
+  img.on { opacity: 1; }
 </style>
 </head>
 <body>
-<div id="hop"><div id="bob"><div id="sway">
-  <img data-frame="idle" alt="" hidden>
-  <img data-frame="talk" alt="" hidden>
-  <img data-frame="idle_blink" alt="" hidden>
-  <img data-frame="talk_blink" alt="" hidden>
-</div></div></div>
+<div id="hop"><div id="move">
+  <img data-frame="idle" alt="">
+  <img data-frame="talk" alt="">
+  <img data-frame="idle_blink" alt="">
+  <img data-frame="talk_blink" alt="">
+</div></div>
 <div id="sparkles"></div>
 <script>
 const imgs = Object.fromEntries([...document.querySelectorAll("img")].map((i) => [i.dataset.frame, i]));
-let frames = {}, talking = false, blinking = false, sparkles = false;
+let frames = {}, talking = false, blinking = false, sparkles = false, voice = 0;
+let motion = "bounce", intensity = 1, speed = 1;
 
 function show() {
   // missing frames fall back: no blink image keeps the eyes open, no talk image keeps the idle one
   const want = (talking ? "talk" : "idle") + (blinking ? "_blink" : "");
   const pick = [want, want.replace("_blink", ""), "idle", "talk"].find((f) => frames[f]);
-  for (const [f, img] of Object.entries(imgs)) img.hidden = f !== pick;
-  document.getElementById("bob").classList.toggle("talking", talking);
-  document.getElementById("sway").classList.toggle("talking", talking);
+  for (const [f, img] of Object.entries(imgs)) img.classList.toggle("on", f === pick);
 }
 
 function apply(msg) {
   if (msg.frames) {
     frames = msg.frames;
     for (const [f, img] of Object.entries(imgs)) if (frames[f] && img.getAttribute("src") !== frames[f]) img.src = frames[f];  // all loaded up front: no flicker on a switch
-    document.getElementById("bob").classList.toggle("bounce", msg.bounce);
-    document.getElementById("sway").classList.toggle("on", msg.sway);
-    sparkles = msg.sparkles;
+    ({ motion, sparkles, speed } = msg);
+    intensity = msg.intensity / 100;
   }
   if ("talking" in msg) talking = msg.talking;
+  if ("voice" in msg) voice = msg.voice;
   if (msg.hop) document.getElementById("hop").animate(
     [{ transform: "translateY(0)" }, { transform: "translateY(-8%)", offset: 0.4 }, { transform: "translateY(0)" }],
     { duration: 450, easing: "ease-out" });
   show();
 }
+
+// Motions while talking: s is a sine of the beat, u its absolute value (0 at rest, 1 at the top), a the amplitude.
+// Hz is the beat at speed 1. Percentages are of the source's size.
+const MOTIONS = {
+  bounce: [3.2, (s, u, a) => `translateY(${-4 * a * u}%)`],
+  hop: [2.2, (s, u, a) => `translateY(${-8 * a * u ** 0.6}%) scale(${1 + 0.04 * a * (1 - u)}, ${1 - 0.04 * a * (1 - u)})`],
+  jelly: [4, (s, u, a) => `scale(${1 + 0.05 * a * s}, ${1 - 0.05 * a * s})`],
+  squash: [3, (s, u, a) => `scale(${1 + 0.06 * a * u}, ${1 - 0.07 * a * u})`],
+  bob: [1.6, (s, u, a) => `translateY(${2.5 * a * s}%)`],
+  tilt: [1.2, (s, u, a) => `rotate(${4 * a * s}deg)`],
+  nod: [2.6, (s, u, a) => `translateY(${1.5 * a * u}%) scale(1, ${1 - 0.025 * a * u}) rotate(${1.2 * a * s}deg)`],
+  pop: [3, (s, u, a) => `scale(${1 + 0.07 * a * u})`],
+  shake: [9, (s, u, a) => `translateX(${1.6 * a * s}%)`],
+  float: [1, (s, u, a) => `translateY(${-6 * a + 1.2 * a * s}%)`],
+  dance: [1.7, (s, u, a, t) => `translateX(${3 * a * s}%) translateY(${-2.5 * a * Math.abs(Math.sin(2 * t))}%) rotate(${5 * a * s}deg)`],
+  none: [1, () => ""],
+};
+let phase = 0, amp = 0, last = performance.now();
+(function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  const [hz, move] = MOTIONS[motion] || MOTIONS.none;
+  // at least a third of the motion while talking, the rest follows how loud: louder syllables move more
+  const target = talking ? (0.35 + 0.65 * voice) * intensity : 0;
+  amp += (target - amp) * Math.min(1, dt * (target > amp ? 18 : 6));  // quick to start, a bit softer to settle
+  if (talking) phase += dt * hz * speed * 2 * Math.PI;  // stopped: the pose holds and shrinks to rest, no extra wiggles
+  if (!talking && amp < 0.01) phase = 0;  // the next sentence starts from rest
+  const s = Math.sin(phase);
+  document.getElementById("move").style.transform = amp < 0.005 ? "" : move(s, Math.abs(s), amp, phase);
+  requestAnimationFrame(frame);
+})(last);
 
 setInterval(() => {  // while talking: a gold or white star twinkles beside the head, left or right
   if (!talking || !sparkles) return;
