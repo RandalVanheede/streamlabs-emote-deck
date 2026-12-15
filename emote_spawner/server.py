@@ -894,7 +894,7 @@ class HTTPServerManager:
         cfg = self.library.app_settings()["pngtuber"]
         return {"frames": {f: cfg[f] and f"/pngtuber/frame/{f}/{cfg[f]}" for f in PNGTUBER_FRAMES},
                 "motion": cfg["motion"], "intensity": cfg["intensity"], "speed": cfg["speed"], "sparkles": cfg["sparkles"],
-                "talking": self._talking}
+                **{k: cfg[k] for k in ("ring", "ring_color", "ring_size", "ring_y")}, "talking": self._talking}
 
     def _push_tuber(self, message: dict):
         """Send to every open PNGtuber page. Must run on the server loop."""

@@ -549,6 +549,19 @@ select.field { cursor: pointer; }
       <p>The motion follows your voice: louder moves more. When you stop, it eases back to rest.</p>
       <label class="check"><input type="checkbox" id="tuber-sparkles"> Sparkles while talking</label>
       <label class="check"><input type="checkbox" id="tuber-hop"> Hop when an emote fires</label>
+      <div class="row">
+        <label for="tuber-ring">Ring behind the avatar</label>
+        <select id="tuber-ring" class="field"></select>
+        <input type="color" class="swatch" id="tuber-ring-color" aria-label="Ring colour">
+      </div>
+      <div class="row">
+        <label for="tuber-ring-size">Ring size</label>
+        <input id="tuber-ring-size" class="fader" type="range" min="10" max="150" step="1">
+      </div>
+      <div class="row">
+        <label for="tuber-ring-y">Ring height</label>
+        <input id="tuber-ring-y" class="fader" type="range" min="0" max="100" step="1">
+      </div>
       <p>Idle is needed; the others are optional. Without a talking image the avatar only moves, without blink images it doesn't blink.</p>
     </section>
     <section aria-labelledby="cd-h">
@@ -957,6 +970,7 @@ function renderSettings() {
 // PNGtuber
 const TUBER_MOTIONS = { bounce: "Bounce", hop: "Hop", jelly: "Jelly", squash: "Squash & stretch", bob: "Bob", tilt: "Tilt", nod: "Nod",
   pop: "Pop", shake: "Shake", float: "Float up", dance: "Dance", none: "No motion" };
+const TUBER_RINGS = { off: "No ring", thin: "Thin ring", neon: "Neon glow", double: "Double ring", disc: "Glowing disc" };
 const TUBER_FRAMES = { idle: "Idle", talk: "Talking", idle_blink: "Blink", talk_blink: "Talking + blink" };
 let tuberFrame = null;
 function renderTuber() {
@@ -972,6 +986,12 @@ function renderTuber() {
   $("tuber-speed-out").textContent = t.speed + "×";
   $("tuber-sparkles").checked = t.sparkles;
   $("tuber-hop").checked = t.hop;
+  if (!$("tuber-ring").options.length) $("tuber-ring").append(...Object.entries(TUBER_RINGS).map(([v, n]) => new Option(n, v)));
+  $("tuber-ring").value = t.ring;
+  $("tuber-ring-color").value = t.ring_color;
+  $("tuber-ring-size").value = t.ring_size;
+  $("tuber-ring-y").value = 100 - t.ring_y;  // the slider goes up for higher
+  for (const id of ["tuber-ring-color", "tuber-ring-size", "tuber-ring-y"]) $(id).disabled = t.ring === "off";
   if (!t.enabled) $("tuber-level").querySelector("i").style.width = "0";
   if (![...$("tuber-mic").options].some((o) => o.value === t.mic)) $("tuber-mic").append(new Option(t.mic, t.mic));
   $("tuber-mic").value = t.mic;
@@ -1014,6 +1034,10 @@ $("tuber-speed").oninput = () => ($("tuber-speed-out").textContent = $("tuber-sp
 $("tuber-speed").onchange = () => saveTuber({ speed: Number($("tuber-speed").value) });
 $("tuber-sparkles").onchange = () => saveTuber({ sparkles: $("tuber-sparkles").checked });
 $("tuber-hop").onchange = () => saveTuber({ hop: $("tuber-hop").checked });
+$("tuber-ring").onchange = () => saveTuber({ ring: $("tuber-ring").value });
+$("tuber-ring-color").onchange = () => saveTuber({ ring_color: $("tuber-ring-color").value });
+$("tuber-ring-size").onchange = () => saveTuber({ ring_size: Number($("tuber-ring-size").value) });
+$("tuber-ring-y").onchange = () => saveTuber({ ring_y: 100 - Number($("tuber-ring-y").value) });
 $("pick-tuber").onchange = async (ev) => {
   const file = ev.target.files[0];
   ev.target.value = "";

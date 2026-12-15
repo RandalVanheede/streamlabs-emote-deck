@@ -728,6 +728,9 @@ def main():
     from emote_spawner.services.library import PNGTUBER_MOTIONS
     missing = [m for m in PNGTUBER_MOTIONS if f"\n  {m}: [" not in page]
     assert not missing, f"PNGtuber motions without a MOTIONS entry: {missing}"
+    from emote_spawner.services.library import PNGTUBER_RINGS
+    missing = [r for r in PNGTUBER_RINGS[1:] if f".ring-{r} #ring" not in page]
+    assert not missing, f"PNGtuber rings without a style: {missing}"
 
     class FakeMic:
         level, status, opened = 0.0, "off", []
@@ -747,7 +750,8 @@ def main():
 
     threading.Thread(target=listen_tuber, daemon=True).start()
     assert wait_for(lambda: tuber and call("GET", "/api/info")["pngtubers"] == 1)
-    assert tuber[0] == {"frames": {"idle": "", "talk": "", "idle_blink": "", "talk_blink": ""}, "motion": "bounce", "intensity": 100, "speed": 1, "sparkles": False, "talking": False}, tuber[0]
+    assert tuber[0] == {"frames": {"idle": "", "talk": "", "idle_blink": "", "talk_blink": ""}, "motion": "bounce", "intensity": 100, "speed": 1, "sparkles": False,
+                        "ring": "off", "ring_color": "#ffd84a", "ring_size": 44, "ring_y": 25, "talking": False}, tuber[0]
     assert not mic.opened and call("GET", "/api/info")["mic"] == "off"  # never opened while off
     idle = call("POST", "/api/pngtuber/frame/idle?filename=me.png", body=png_bytes("blue"))["pngtuber"]["idle"]
     assert wait_for(lambda: tuber[-1].get("frames", {}).get("idle") == f"/pngtuber/frame/idle/{idle}")
@@ -768,7 +772,12 @@ def main():
     assert wait_for(lambda: tuber[-1].get("motion") == "dance" and tuber[-1]["speed"] == 1.5)
     assert patch_settings({"pngtuber": {**tcfg, "sparkles": True}})["pngtuber"]["sparkles"]
     assert wait_for(lambda: tuber[-1].get("sparkles") is True)
+    assert patch_settings({"pngtuber": {**tcfg, "ring": "neon", "ring_color": "#FF00aa", "ring_size": 60.5, "ring_y": 0}})["pngtuber"]["ring"] == "neon"
+    assert wait_for(lambda: tuber[-1].get("ring") == "neon" and tuber[-1]["ring_color"] == "#FF00aa" and tuber[-1]["ring_y"] == 0)
     tcfg = {**tcfg, "sparkles": False}
+    for bad in ({**tcfg, "ring": "square"}, {**tcfg, "ring_color": "red"}, {**tcfg, "ring_color": "#fff;}body{x"},
+                {**tcfg, "ring_size": 5}, {**tcfg, "ring_y": 101}, {**tcfg, "ring_size": True}):
+        assert status("PATCH", "/api/settings", body=json.dumps({"pngtuber": bad}).encode(), headers={"Content-Type": "application/json"}) == 400, bad
     for bad in ({**tcfg, "motion": "spin"}, {**tcfg, "intensity": 5}, {**tcfg, "speed": 3}, {**tcfg, "bounce": True},
                 {**tcfg, "threshold": 101}, {**tcfg, "threshold": 0}, {**tcfg, "enabled": "yes"}, {**tcfg, "idle": "../settings.json"}, {"enabled": True}):
         assert status("PATCH", "/api/settings", body=json.dumps({"pngtuber": bad}).encode(), headers={"Content-Type": "application/json"}) == 400, bad

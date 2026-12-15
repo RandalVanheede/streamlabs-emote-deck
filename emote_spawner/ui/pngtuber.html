@@ -13,6 +13,14 @@
              animation: twinkle 0.8s ease-in-out forwards; }
   @keyframes twinkle { from { transform: scale(0) rotate(0); opacity: 1; } 45% { transform: scale(1) rotate(45deg); opacity: 1; }
                        to { transform: scale(0) rotate(90deg); opacity: 0; } }
+  /* the ring stays put behind the avatar while it moves; sized in vh because the avatar fills the source's height */
+  #ring { position: absolute; left: 50%; top: calc(var(--y) * 1vh); width: calc(var(--size) * 1vh); aspect-ratio: 1;
+          translate: -50% -50%; border-radius: 50%; box-sizing: border-box; display: none; }
+  .ring-thin #ring { display: block; border: 0.9vh solid var(--c); }
+  .ring-neon #ring { display: block; border: 1.5vh solid color-mix(in srgb, var(--c), white 35%);
+                     box-shadow: 0 0 3.5vh 1vh var(--c), inset 0 0 3.5vh 0.6vh var(--c); }
+  .ring-double #ring { display: block; border: 0.6vh solid #fff; outline: 0.5vh solid var(--c); outline-offset: 1.2vh; }
+  .ring-disc #ring { display: block; background: radial-gradient(circle, color-mix(in srgb, var(--c), white 50%) 0, var(--c) 55%, transparent 71%); }
   img { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
   /* frames fade over idle, which stays fully visible underneath: two half-faded frames would let the background through */
   img { opacity: 0; transition: opacity 0.1s; }
@@ -20,6 +28,7 @@
 </style>
 </head>
 <body>
+<div id="ring"></div>
 <div id="hop"><div id="move">
   <img data-frame="idle" alt="">
   <img data-frame="talk" alt="">
@@ -48,6 +57,8 @@ function apply(msg) {
     for (const [f, img] of Object.entries(imgs)) if (frames[f] && img.getAttribute("src") !== frames[f]) img.src = frames[f];  // all loaded up front: no flicker on a switch
     ({ motion, sparkles, speed } = msg);
     intensity = msg.intensity / 100;
+    document.body.className = "ring-" + msg.ring;
+    for (const [v, k] of [["--c", "ring_color"], ["--size", "ring_size"], ["--y", "ring_y"]]) document.body.style.setProperty(v, msg[k]);
   }
   if ("talking" in msg) talking = msg.talking;
   if ("voice" in msg) voice = msg.voice;

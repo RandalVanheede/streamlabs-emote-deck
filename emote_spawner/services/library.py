@@ -24,10 +24,13 @@ BAR_ITEMS = ("cheer", "sub", "follow", "donation")
 DEFAULT_PULLER = {"image": "", "size": 21, "x": 50, "y": 0}  # transition character: uploaded file ("" = built-in mascot), vw / % / vw
 DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
 PNGTUBER_FRAMES = ("idle", "talk", "idle_blink", "talk_blink")  # uploaded file names, "" = none
+PNGTUBER_RINGS = ("off", "thin", "neon", "double", "disc")  # must match the .ring-* styles in ui/pngtuber.html
 PNGTUBER_MOTIONS = ("bounce", "hop", "jelly", "squash", "bob", "tilt", "nod", "pop", "shake", "float", "dance", "none")  # must match MOTIONS in ui/pngtuber.html
-# enabled opens the mic; mic "" = system default; motion while talking at intensity % and speed ×; hop when an emote fires
+# enabled opens the mic; mic "" = system default; motion while talking at intensity % and speed ×; hop when an emote fires;
+# a ring behind the avatar, ring_size wide and centred ring_y down, both in % of the source's height
 DEFAULT_PNGTUBER = {**{f: "" for f in PNGTUBER_FRAMES}, "enabled": False, "mic": "", "threshold": 30,
-                    "motion": "bounce", "intensity": 100, "speed": 1, "sparkles": False, "hop": True}
+                    "motion": "bounce", "intensity": 100, "speed": 1, "sparkles": False, "hop": True,
+                    "ring": "off", "ring_color": "#ffd84a", "ring_size": 44, "ring_y": 25}
 
 
 # App-wide settings (settings.json): default value and validator per key. "token" is managed by the library itself.
@@ -88,8 +91,10 @@ SETTINGS = {
                  and all(isinstance(v[f], str) and len(v[f]) <= 200 and "/" not in v[f] and "\\" not in v[f] for f in PNGTUBER_FRAMES)
                  and isinstance(v["mic"], str) and len(v["mic"]) <= 200 and _number(1, 100)(v["threshold"])
                  and v["motion"] in PNGTUBER_MOTIONS and _number(10, 200)(v["intensity"]) and _number(0.5, 2)(v["speed"])
-                 and all(isinstance(v[k], bool) for k in ("enabled", "sparkles", "hop")),
-                 "PNGtuber: uploaded images (or none), a microphone name, a known motion, intensity 10 to 200, speed 0.5 to 2, threshold 1 to 100 (0 would count silence as talking), and on/off switches"),
+                 and all(isinstance(v[k], bool) for k in ("enabled", "sparkles", "hop"))
+                 and v["ring"] in PNGTUBER_RINGS and isinstance(v["ring_color"], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v["ring_color"])
+                 and _number(10, 150)(v["ring_size"]) and _number(0, 100)(v["ring_y"]),
+                 "PNGtuber: uploaded images (or none), a microphone name, a known motion, intensity 10 to 200, speed 0.5 to 2, threshold 1 to 100 (0 would count silence as talking), on/off switches, a known ring style in #rrggbb, ring size 10 to 150 and height 0 to 100"),
 }
 
 def _optional(valid):
@@ -293,7 +298,8 @@ class Library:
         for k in ("pngtuber",):  # keys added in a later version get their default, so older settings.json stays valid
             if isinstance(stored.get(k), dict):
                 merged[k] = {**copy.deepcopy(SETTINGS[k][0]), **{a: b for a, b in stored[k].items() if a in SETTINGS[k][0]}}
-        if stored.get("pngtuber", {}).get("bounce") is False and "motion" not in stored["pngtuber"]:  # 0.7.0 had a bounce on/off
+        old = stored.get("pngtuber")
+        if isinstance(old, dict) and old.get("bounce") is False and "motion" not in old:  # 0.7.0 had a bounce on/off
             merged["pngtuber"]["motion"] = "none"
         return merged
 
