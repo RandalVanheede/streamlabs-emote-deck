@@ -25,7 +25,7 @@ DEFAULT_PULLER = {"image": "", "size": 21, "x": 50, "y": 0}  # transition charac
 DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
 PNGTUBER_FRAMES = ("idle", "talk", "idle_blink", "talk_blink")  # uploaded file names, "" = none
 # enabled opens the mic; mic "" = system default; bounce while talking; hop when an emote fires
-DEFAULT_PNGTUBER = {**{f: "" for f in PNGTUBER_FRAMES}, "enabled": False, "mic": "", "threshold": 30, "bounce": True, "hop": True}
+DEFAULT_PNGTUBER = {**{f: "" for f in PNGTUBER_FRAMES}, "enabled": False, "mic": "", "threshold": 30, "bounce": True, "sway": False, "sparkles": False, "hop": True}
 
 
 # App-wide settings (settings.json): default value and validator per key. "token" is managed by the library itself.
@@ -85,7 +85,7 @@ SETTINGS = {
     "pngtuber": (DEFAULT_PNGTUBER, lambda v: isinstance(v, dict) and set(v) == set(DEFAULT_PNGTUBER)
                  and all(isinstance(v[f], str) and len(v[f]) <= 200 and "/" not in v[f] and "\\" not in v[f] for f in PNGTUBER_FRAMES)
                  and isinstance(v["mic"], str) and len(v["mic"]) <= 200 and _number(1, 100)(v["threshold"])
-                 and all(isinstance(v[k], bool) for k in ("enabled", "bounce", "hop")),
+                 and all(isinstance(v[k], bool) for k in ("enabled", "bounce", "sway", "sparkles", "hop")),
                  "PNGtuber: uploaded images (or none), a microphone name, threshold 1 to 100 (0 would count silence as talking), and on/off switches"),
 }
 
@@ -286,7 +286,11 @@ class Library:
             stored[key] = secrets.token_urlsafe(16)
         if missing:
             _write_json(path, stored)
-        return {**{k: copy.deepcopy(default) for k, (default, _, _) in SETTINGS.items()}, **stored}  # callers may edit dicts
+        merged = {**{k: copy.deepcopy(default) for k, (default, _, _) in SETTINGS.items()}, **stored}  # callers may edit dicts
+        for k in ("pngtuber",):  # keys added in a later version get their default, so older settings.json stays valid
+            if isinstance(stored.get(k), dict):
+                merged[k] = {**copy.deepcopy(SETTINGS[k][0]), **{a: b for a, b in stored[k].items() if a in SETTINGS[k][0]}}
+        return merged
 
     def update_app_settings(self, changes: dict) -> dict:
         current = self.app_settings()

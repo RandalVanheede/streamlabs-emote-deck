@@ -67,7 +67,7 @@ python -m emote_spawner
    (needed) and optionally talking, blink and talking + blink images (transparent PNGs, or tick **Remove background**),
    add a **Browser Source** with `http://127.0.0.1:8765/pngtuber` sized to where the avatar should stand, and tick
    **Turn on**. Pick the microphone and drag **Talk above** just over your quiet level (the meter turns amber while it
-   counts as talking; it keeps talking 0.25 s after you stop). It blinks every 2.5–6 s, can bounce while talking and
+   counts as talking; it keeps talking 0.25 s after you stop). It blinks every 2.5–6 s, can bounce, sway (tilt and squash) and sparkle while talking, and
    hop when an emote fires. The app only opens the microphone while this is on; the sound never leaves your PC, only
    the talking on/off goes to the page. Windows: allow **Privacy → Microphone → Let desktop apps access your microphone**.
    Linux from source needs PortAudio (`apt install libportaudio2`).

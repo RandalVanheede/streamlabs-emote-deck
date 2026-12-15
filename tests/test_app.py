@@ -744,7 +744,7 @@ def main():
 
     threading.Thread(target=listen_tuber, daemon=True).start()
     assert wait_for(lambda: tuber and call("GET", "/api/info")["pngtubers"] == 1)
-    assert tuber[0] == {"frames": {"idle": "", "talk": "", "idle_blink": "", "talk_blink": ""}, "bounce": True, "talking": False}, tuber[0]
+    assert tuber[0] == {"frames": {"idle": "", "talk": "", "idle_blink": "", "talk_blink": ""}, "bounce": True, "sway": False, "sparkles": False, "talking": False}, tuber[0]
     assert not mic.opened and call("GET", "/api/info")["mic"] == "off"  # never opened while off
     idle = call("POST", "/api/pngtuber/frame/idle?filename=me.png", body=png_bytes("blue"))["pngtuber"]["idle"]
     assert wait_for(lambda: tuber[-1].get("frames", {}).get("idle") == f"/pngtuber/frame/idle/{idle}")
@@ -756,6 +756,14 @@ def main():
     assert status("POST", "/api/pngtuber/frame/talk?filename=me.png", body=b"nope") == 400
     assert status("POST", "/api/pngtuber/frame/talk?filename=me.png", body=png_bytes("red"), deck=False) == 403
     tcfg = call("GET", "/api/settings")["pngtuber"]
+    stored = json.loads((lib / "settings.json").read_text())  # settings.json from 0.7.0, before sway and sparkles existed
+    stored["pngtuber"] = {k: v for k, v in tcfg.items() if k not in ("sway", "sparkles")}
+    (lib / "settings.json").write_text(json.dumps(stored))
+    tcfg = call("GET", "/api/settings")["pngtuber"]
+    assert (tcfg["sway"], tcfg["sparkles"]) == (False, False)
+    assert patch_settings({"pngtuber": {**tcfg, "sparkles": True}})["pngtuber"]["sparkles"]
+    assert wait_for(lambda: tuber[-1].get("sparkles") is True)
+    tcfg = {**tcfg, "sparkles": False}
     for bad in ({**tcfg, "threshold": 101}, {**tcfg, "threshold": 0}, {**tcfg, "enabled": "yes"}, {**tcfg, "idle": "../settings.json"}, {"enabled": True}):
         assert status("PATCH", "/api/settings", body=json.dumps({"pngtuber": bad}).encode(), headers={"Content-Type": "application/json"}) == 400, bad
     patch_settings({"pngtuber": {**tcfg, "enabled": True, "mic": "USB mic", "threshold": 40}})

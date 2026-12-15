@@ -6,23 +6,37 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
   /* the avatar fills the source's height, standing on its bottom edge */
-  #hop, #bob { position: absolute; inset: 0; }
+  #hop, #bob, #sway, #sparkles { position: absolute; inset: 0; }
   #bob.bounce.talking { animation: bob 0.32s ease-in-out infinite alternate; }
   @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-2.5%); } }
+  /* gentle head tilt with a little squash and stretch, from the feet */
+  #sway { transform-origin: 50% 100%; }
+  #sway.on.talking { animation: sway 0.9s ease-in-out infinite; }
+  @keyframes sway {
+    0%, 100% { transform: rotate(0) scale(1, 1); }
+    25% { transform: rotate(-1.6deg) scale(1.012, 0.988); }
+    75% { transform: rotate(1.6deg) scale(0.988, 1.012); }
+  }
+  .sparkle { position: absolute; width: 5%; aspect-ratio: 1; translate: -50% -50%;
+             clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
+             animation: twinkle 0.8s ease-in-out forwards; }
+  @keyframes twinkle { from { transform: scale(0) rotate(0); opacity: 1; } 45% { transform: scale(1) rotate(45deg); opacity: 1; }
+                       to { transform: scale(0) rotate(90deg); opacity: 0; } }
   img { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
   img[hidden] { display: none; }
 </style>
 </head>
 <body>
-<div id="hop"><div id="bob">
+<div id="hop"><div id="bob"><div id="sway">
   <img data-frame="idle" alt="" hidden>
   <img data-frame="talk" alt="" hidden>
   <img data-frame="idle_blink" alt="" hidden>
   <img data-frame="talk_blink" alt="" hidden>
-</div></div>
+</div></div></div>
+<div id="sparkles"></div>
 <script>
 const imgs = Object.fromEntries([...document.querySelectorAll("img")].map((i) => [i.dataset.frame, i]));
-let frames = {}, talking = false, blinking = false;
+let frames = {}, talking = false, blinking = false, sparkles = false;
 
 function show() {
   // missing frames fall back: no blink image keeps the eyes open, no talk image keeps the idle one
@@ -30,6 +44,7 @@ function show() {
   const pick = [want, want.replace("_blink", ""), "idle", "talk"].find((f) => frames[f]);
   for (const [f, img] of Object.entries(imgs)) img.hidden = f !== pick;
   document.getElementById("bob").classList.toggle("talking", talking);
+  document.getElementById("sway").classList.toggle("talking", talking);
 }
 
 function apply(msg) {
@@ -37,6 +52,8 @@ function apply(msg) {
     frames = msg.frames;
     for (const [f, img] of Object.entries(imgs)) if (frames[f] && img.getAttribute("src") !== frames[f]) img.src = frames[f];  // all loaded up front: no flicker on a switch
     document.getElementById("bob").classList.toggle("bounce", msg.bounce);
+    document.getElementById("sway").classList.toggle("on", msg.sway);
+    sparkles = msg.sparkles;
   }
   if ("talking" in msg) talking = msg.talking;
   if (msg.hop) document.getElementById("hop").animate(
@@ -44,6 +61,19 @@ function apply(msg) {
     { duration: 450, easing: "ease-out" });
   show();
 }
+
+setInterval(() => {  // while talking: a gold or white star twinkles beside the head, left or right
+  if (!talking || !sparkles) return;
+  const s = document.createElement("div");
+  s.className = "sparkle";
+  const side = Math.random() < 0.5 ? 8 + Math.random() * 22 : 70 + Math.random() * 22;
+  s.style.left = side + "%";
+  s.style.top = 4 + Math.random() * 40 + "%";
+  s.style.width = 6 + Math.random() * 6 + "%";
+  s.style.background = Math.random() < 0.6 ? "#ffd84a" : "#fffbe8";
+  setTimeout(() => s.remove(), 900);  // a timer, not animationend: a hidden source may never finish the animation
+  document.getElementById("sparkles").append(s);
+}, 160);
 
 (function blink() {  // every 2.5 to 6 seconds, for 0.14 s
   setTimeout(() => {

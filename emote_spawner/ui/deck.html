@@ -533,6 +533,8 @@ select.field { cursor: pointer; }
       <p id="tuber-upload-status" role="status"></p>
       <label class="check"><input type="checkbox" id="tuber-cutout"> Remove background when uploading (for images that aren't transparent)</label>
       <label class="check"><input type="checkbox" id="tuber-bounce"> Bounce while talking</label>
+      <label class="check"><input type="checkbox" id="tuber-sway"> Sway while talking (tilts and squashes a little)</label>
+      <label class="check"><input type="checkbox" id="tuber-sparkles"> Sparkles while talking</label>
       <label class="check"><input type="checkbox" id="tuber-hop"> Hop when an emote fires</label>
       <p>Idle is needed; the others are optional. Without a talking image the avatar only bounces, without blink images it doesn't blink.</p>
     </section>
@@ -948,6 +950,8 @@ function renderTuber() {
   $("tuber-threshold").value = t.threshold;
   $("tuber-level").querySelector("b").style.left = t.threshold + "%";
   $("tuber-bounce").checked = t.bounce;
+  $("tuber-sway").checked = t.sway;
+  $("tuber-sparkles").checked = t.sparkles;
   $("tuber-hop").checked = t.hop;
   if (!t.enabled) $("tuber-level").querySelector("i").style.width = "0";
   if (![...$("tuber-mic").options].some((o) => o.value === t.mic)) $("tuber-mic").append(new Option(t.mic, t.mic));
@@ -985,6 +989,8 @@ $("tuber-mic").onchange = () => saveTuber({ mic: $("tuber-mic").value });
 $("tuber-threshold").oninput = () => ($("tuber-level").querySelector("b").style.left = $("tuber-threshold").value + "%");
 $("tuber-threshold").onchange = () => saveTuber({ threshold: Number($("tuber-threshold").value) });
 $("tuber-bounce").onchange = () => saveTuber({ bounce: $("tuber-bounce").checked });
+$("tuber-sway").onchange = () => saveTuber({ sway: $("tuber-sway").checked });
+$("tuber-sparkles").onchange = () => saveTuber({ sparkles: $("tuber-sparkles").checked });
 $("tuber-hop").onchange = () => saveTuber({ hop: $("tuber-hop").checked });
 $("pick-tuber").onchange = async (ev) => {
   const file = ev.target.files[0];

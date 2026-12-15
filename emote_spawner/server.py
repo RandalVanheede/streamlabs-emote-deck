@@ -888,7 +888,7 @@ class HTTPServerManager:
         """Everything the PNGtuber page shows; sent on connect and after every settings change."""
         cfg = self.library.app_settings()["pngtuber"]
         return {"frames": {f: cfg[f] and f"/pngtuber/frame/{f}/{cfg[f]}" for f in PNGTUBER_FRAMES},
-                "bounce": cfg["bounce"], "talking": self._talking}
+                "bounce": cfg["bounce"], "sway": cfg["sway"], "sparkles": cfg["sparkles"], "talking": self._talking}
 
     def _push_tuber(self, message: dict):
         """Send to every open PNGtuber page. Must run on the server loop."""
