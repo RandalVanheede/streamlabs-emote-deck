@@ -238,7 +238,7 @@ function spawnOne(ev, position) {
   if (path) {
     // Cross from off one edge to off the other over the whole display time (real time, like the fade). Flipping the
     // spot when going left turns the emote (and the run's forward lean) to face where it goes.
-    const dir = Math.random() < .5 ? 1 : -1, left = parseFloat(spot.style.left), off = ev.size / 2 + EDGE;
+    const dir = ev.both_ways && Math.random() < .5 ? -1 : 1, left = parseFloat(spot.style.left), off = ev.size / 2 + EDGE;
     const [from, to] = dir > 0 ? [-off, innerWidth + off] : [innerWidth + off, -off];
     const frames = Array.from({ length: 41 }, (_, i) => i / 40).map((t) => ({
       transform: `translate(-50%, -50%) translate(${from + (to - from) * t - left}px, ${path(t)}px) scaleX(${dir})` }));
@@ -315,10 +315,13 @@ class HTTPServerManager:
             self._restart_socket()
             await self._restart_remote()
             auto_list = asyncio.create_task(self._auto_post_list())
+            update_check = None
             if getattr(self.config, "can_update", False) and __version__ != "dev":
-                asyncio.create_task(self._check_update())
+                update_check = asyncio.create_task(self._check_updates())
             yield
             auto_list.cancel()
+            if update_check:
+                update_check.cancel()
             for task in (self._chat_task, self._login_task, self._streamlabs_task, self._socket_task):
                 if task:
                     task.cancel()
@@ -801,13 +804,16 @@ class HTTPServerManager:
             raise HTTPException(status_code=409, detail=str(e) or "Streamlabs Desktop did not answer.")
         return self.scene_state()
 
-    async def _check_update(self):
-        try:
-            release = await asyncio.to_thread(updater.latest_release, self.config.update_repo)
-        except (OSError, ValueError, KeyError):  # offline or no releases yet: just no update button
-            return
-        if release and updater.newer(release["version"], __version__):
-            self.update = release
+    async def _check_updates(self):
+        """At startup and then hourly (GitHub allows 60 unauthenticated calls an hour), so a long session sees a new release."""
+        while True:
+            try:
+                release = await asyncio.to_thread(updater.latest_release, self.config.update_repo)
+                if release and updater.newer(release["version"], __version__):
+                    self.update = release
+            except Exception:  # offline, no releases yet or an odd reply: try again next hour, never end the loop
+                pass
+            await asyncio.sleep(3600)
 
     async def _finish_login(self, device: dict):
         self.twitch.status = f"Enter code {device['user_code']} on twitch.tv/activate"

@@ -97,6 +97,7 @@ EMOTE_SETTINGS = {
     "speed": (1, _number(0.25, 4), "Speed must be 0.25 to 4 times"),
     "count": (1, _whole(1, 10), "Count must be 1 to 10"),
     "mirror": (False, lambda v: isinstance(v, bool), "Mirror must be on or off"),
+    "both_ways": (True, lambda v: isinstance(v, bool), "Both ways must be on or off"),  # off: crossing motions only go left to right
     "chat": (True, lambda v: isinstance(v, bool), "Chat use must be on or off"),  # off: only the deck (and hotkeys, links) fire it
     "rotate": (0, _number(-180, 180), "Tilt must be -180 to 180 degrees"),
     "size": (None, _optional(SETTINGS["size"][1]), SETTINGS["size"][2]),

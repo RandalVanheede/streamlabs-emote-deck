@@ -267,6 +267,7 @@ select.field { cursor: pointer; }
         <input id="e-rotate" class="field" type="number" min="-180" max="180" step="5">
         <label class="check" style="min-width: 0"><input type="checkbox" id="e-mirror"> Mirror</label>
       </div>
+      <label class="check" style="min-width: 0"><input type="checkbox" id="e-both-ways"> Walk, run, fly by and throw also go right to left</label>
       <p style="margin: 0; font-size: 12px; color: var(--muted)">Empty size, display time or position use Settings → Overlay. More than one copy appears at random spots.</p>
     </section>
     <button class="fire" id="fire">Fire on stream</button>
@@ -628,6 +629,8 @@ function renderInspector() {
   $("e-count").value = e.count;
   $("e-rotate").value = e.rotate;
   $("e-mirror").checked = e.mirror;
+  $("e-both-ways").checked = e.both_ways;
+  $("e-both-ways").disabled = !["walk", "run", "fly-by", "throw"].includes(e.animation);
   $("remove").textContent = `Remove ${stem(e.filename)} from deck`;
 }
 
@@ -698,6 +701,7 @@ $("e-position").onchange = () => update({ position: $("e-position").value || nul
 $("e-count").onchange = () => update({ count: Number($("e-count").value) });
 $("e-rotate").onchange = () => update({ rotate: Number($("e-rotate").value) });
 $("e-mirror").onchange = () => update({ mirror: $("e-mirror").checked });
+$("e-both-ways").onchange = () => update({ both_ways: $("e-both-ways").checked });
 $("fire").onclick = () => fire(selected, [...document.querySelectorAll(".pad")].find((p) => p.classList.contains("selected")));
 $("remove").onclick = async () => {
   if (!confirm(`Remove ${stem(selected)} and its sound from the deck?`)) return;

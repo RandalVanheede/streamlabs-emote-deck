@@ -16,7 +16,7 @@ python -m emote_spawner
 3. Click a pad to fire it; drag pads to reorder them; click the name in the panel to rename. Its settings open on the right: sound (mp3/wav/ogg), volume,
    motion (shake, bounce, spin, pulse, heartbeat, wobble, jelly, swing, grow, shrink, zoom, float, walk/run/fly-by/throw across the screen at the position's height, drop in from above, peek up from the bottom edge, spiral out, …), a color effect that
    combines with any motion (rainbow bands sweeping over the emote, or flash), and **On screen**: animation speed (0.25–4×),
-   its own size, display time and position (empty = **Settings → Overlay**), copies (up to 10 at random spots), tilt and mirror.
+   its own size, display time and position (empty = **Settings → Overlay**), copies (up to 10 at random spots), tilt and mirror, and whether walk/run/fly-by/throw may also go right to left.
 4. Chat bots / Streamer.bot / a hardware deck can fire too, with the links from **Settings → Spawn links for bots**:
    `GET http://127.0.0.1:8765/spawn/random?token=…` or `/spawn/{filename}?token=…`. The secret token stops other
    websites from firing emotes on your stream; **Make new links** replaces it.
@@ -86,7 +86,7 @@ builds `EmoteDeck.exe`; download it from the run's **Artifacts** under the repo'
 
 **Releases and auto-update.** To release, push a tag: `git tag v0.2.0 && git push origin v0.2.0` (always
 `vMAJOR.MINOR.PATCH`, higher than the last one). The build bakes that version into the exe and publishes it as the
-latest release. The packaged Windows app checks the latest release at startup; when it is newer, an **Update to …**
+latest release. The packaged Windows app checks the latest release at startup and then every hour; when it is newer, an **Update to …**
 button appears in the top bar. It downloads the exe, checks it against the SHA-256 GitHub lists for the file, swaps it
 for the running one (the old one is kept as `EmoteDeck.exe.old` until the next start) and restarts. Builds from
 source and from `main` (version "dev") never update themselves.

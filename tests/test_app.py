@@ -327,12 +327,14 @@ def main():
     # Per-emote look: its own size/position/duration win over the app-wide ones; null goes back to those
     patch({"size": 128, "position": "top-left", "color": "rainbow", "speed": 2, "count": 3, "mirror": True, "rotate": -15})
     ev = call("POST", "/api/spawn/kappa.png")
+    assert ev["both_ways"] is True, ev  # crossing motions go either way unless turned off
+    assert patch({"both_ways": False})["both_ways"] is False
     assert (ev["size"], ev["position"], ev["duration"], ev["color"], ev["speed"], ev["count"], ev["mirror"], ev["rotate"]) \
         == (128, "top-left", 4.5, "rainbow", 2, 3, True, -15), ev
     assert patch({"size": None, "position": None})["size"] is None
     ev = call("POST", "/api/spawn/kappa.png")
     assert (ev["size"], ev["position"], ev["color"]) == (320, "random", "rainbow"), ev
-    for bad in ({"size": 10}, {"speed": 0}, {"count": 0}, {"count": 1.5}, {"mirror": 1}, {"rotate": 200}, {"position": "left"},
+    for bad in ({"size": 10}, {"speed": 0}, {"count": 0}, {"count": 1.5}, {"mirror": 1}, {"both_ways": "no"}, {"rotate": 200}, {"position": "left"},
                 {"color": "plaid"}, {"animation": "flash"}, {"duration": None, "bogus": 1}, {"command": 5}):
         assert status("PATCH", "/api/emotes/kappa.png", body=json.dumps(bad).encode(), headers={"Content-Type": "application/json"}) == 400, bad
     library = server.library  # decks from 0.2.0 stored "flash" as an animation; it is a color effect now
