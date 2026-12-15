@@ -13,7 +13,8 @@ ALLOWED_EXTENSIONS = {".png", ".gif", ".jpg", ".jpeg", ".webp"}
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg"}
 ANIMATIONS = (
     "none", "shake", "bounce", "spin", "spin-slow", "pulse", "heartbeat", "wobble", "jelly",
-    "swing", "grow", "shrink", "zoom", "float",
+    "swing", "grow", "shrink", "zoom", "float", "walk", "run",
+    "drop", "peek", "throw", "spiral-out", "fly-by",
 )  # must match .fx-* classes in the overlay
 COLORS = ("none", "rainbow", "flash")  # must match .c-* classes in the overlay
 POSITIONS = ("center", "random", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right")

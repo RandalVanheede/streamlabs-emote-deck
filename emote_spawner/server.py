@@ -102,6 +102,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .fx-heartbeat { animation: heartbeat 1s ease-in-out infinite; }
 .fx-spin-slow { animation: spin 4s linear infinite; }
 .fx-zoom      { animation: zoom var(--dur) cubic-bezier(.5, 0, 1, .5) forwards; }
+/* walk/run/throw/fly-by: the in-place part; spawnOne moves the .spot across the screen (left or right) */
+.fx-walk      { animation: walk .5s ease-in-out infinite; transform-origin: bottom center; }
+.fx-run       { animation: run .26s ease-in-out infinite; transform-origin: bottom center; }
+.fx-throw     { animation: spin .6s linear infinite; }
+.fx-fly-by    { animation: flap .35s ease-in-out infinite; }
+.fx-drop      { animation: drop 1.2s linear forwards; transform-origin: bottom center; }
+.fx-peek      { animation: peek var(--dur) ease-in-out forwards; transform-origin: bottom center; }
+.fx-spiral-out { animation: spiral-out var(--dur) ease-in forwards; }
 @keyframes shake  { 0%,100% { transform: translate(0,0) rotate(0); } 25% { transform: translate(-12px,6px) rotate(-6deg); }
                     50% { transform: translate(10px,-8px) rotate(5deg); } 75% { transform: translate(-8px,-6px) rotate(-4deg); } }
 @keyframes bounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-60px); } }
@@ -116,6 +124,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
                        50% { transform: scale(.8,1.2); } 70% { transform: scale(1.1,.9); } }
 @keyframes heartbeat { 0%,40%,100% { transform: scale(1); } 15% { transform: scale(1.25); } 30% { transform: scale(1.1); } }
 @keyframes zoom      { to { transform: scale(6); } }
+@keyframes walk      { 0%,100% { transform: rotate(-6deg); } 25%,75% { transform: translateY(-14px); } 50% { transform: rotate(6deg); } }
+@keyframes run       { 0%,100% { transform: rotate(12deg); } 50% { transform: translateY(-24px) rotate(16deg); } }
+@keyframes flap      { 50% { transform: scaleY(.8) rotate(-6deg); } }
+/* Falls in from above the screen (its own height past the top edge), squashes on landing, bounces twice */
+@keyframes drop { 0% { transform: translateY(calc(-100vh - 100%)); animation-timing-function: ease-in; }
+                  45% { transform: translateY(0) scale(1.2, .8); animation-timing-function: ease-out; }
+                  60% { transform: translateY(-15%); animation-timing-function: ease-in; }
+                  72% { transform: translateY(0) scale(1.08, .92); animation-timing-function: ease-out; }
+                  82% { transform: translateY(-4%); animation-timing-function: ease-in; } 92%, 100% { transform: translateY(0); } }
+/* Placed on the bottom edge: rises until a quarter is still hidden, looks around, ducks back down */
+@keyframes peek { 0%, 100% { transform: translateY(calc(100% + 16px)); } 20%, 80% { transform: translateY(calc(25% + 16px)); }
+                  40% { transform: translateY(calc(25% + 16px)) rotate(-8deg); } 60% { transform: translateY(calc(25% + 16px)) rotate(8deg); } }
+@keyframes spiral-out { 0% { transform: scale(0); } 10% { transform: scale(1.15); } 15%, 60% { transform: scale(1) rotate(0); }
+                        100% { transform: scale(0) rotate(900deg); } }
 @keyframes wobble { 0%,100% { transform: rotate(0) skewX(0); } 25% { transform: rotate(-12deg) skewX(8deg); }
                     75% { transform: rotate(12deg) skewX(-8deg); } }
 @keyframes pop { 0% { transform: scale(0); } 35% { transform: scale(1.25); } 60% { transform: scale(.9); } 80%, 100% { transform: scale(1); } }
@@ -192,7 +214,8 @@ function spawnOne(ev, position) {
   spot.className = "spot";
   spot.style.width = ev.size + "px";
   el.style.setProperty("--dur", ev.duration + "s");
-  const [fx, fy] = position === "random" ? [Math.random(), Math.random()] : ANCHORS[position] || ANCHORS.center;
+  let [fx, fy] = position === "random" ? [Math.random(), Math.random()] : ANCHORS[position] || ANCHORS.center;
+  if (ev.animation === "peek") fy = 1;  // always peeks up from the bottom edge
   // Keep the whole emote on screen, using its real height (a wide GIF is less tall than its width). One bigger
   // than the screen is centred on that axis instead of pinned to an edge.
   const at = (f, room, extent) => (extent + 2 * EDGE >= room ? room / 2 : extent / 2 + EDGE + f * (room - extent - 2 * EDGE));
@@ -208,6 +231,19 @@ function spawnOne(ev, position) {
   spot.append(el);
   document.body.append(spot);
   spot.getAnimations({ subtree: true }).forEach((a) => (a.playbackRate = ev.speed));  // before the fade, which keeps real time
+  // Height (px from its spot) along the way, t = 0..1: a straight line, a wave, or a lob that starts and ends below the screen
+  const top = parseFloat(spot.style.top);
+  const path = { walk: () => 0, run: () => 0, "fly-by": (t) => Math.sin(t * 4 * Math.PI) * innerHeight * .1,
+                 throw: (t) => (innerHeight - top + ev.size) * (2 * t - 1) ** 2 }[ev.animation];
+  if (path) {
+    // Cross from off one edge to off the other over the whole display time (real time, like the fade). Flipping the
+    // spot when going left turns the emote (and the run's forward lean) to face where it goes.
+    const dir = Math.random() < .5 ? 1 : -1, left = parseFloat(spot.style.left), off = ev.size / 2 + EDGE;
+    const [from, to] = dir > 0 ? [-off, innerWidth + off] : [innerWidth + off, -off];
+    const frames = Array.from({ length: 41 }, (_, i) => i / 40).map((t) => ({
+      transform: `translate(-50%, -50%) translate(${from + (to - from) * t - left}px, ${path(t)}px) scaleX(${dir})` }));
+    spot.animate(frames, { duration: ev.duration * 1000 + IMAGE_FADE, fill: "forwards" });
+  }
   return spot;
 }
 

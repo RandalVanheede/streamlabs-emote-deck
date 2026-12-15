@@ -14,7 +14,7 @@ python -m emote_spawner
 2. In Streamlabs add a **Browser Source** with the URL shown at the top of the app: `http://127.0.0.1:8765/overlay`.
    The light next to the title turns amber once the overlay is connected.
 3. Click a pad to fire it; drag pads to reorder them; click the name in the panel to rename. Its settings open on the right: sound (mp3/wav/ogg), volume,
-   motion (shake, bounce, spin, pulse, heartbeat, wobble, jelly, swing, grow, shrink, zoom, float, …), a color effect that
+   motion (shake, bounce, spin, pulse, heartbeat, wobble, jelly, swing, grow, shrink, zoom, float, walk/run/fly-by/throw across the screen at the position's height, drop in from above, peek up from the bottom edge, spiral out, …), a color effect that
    combines with any motion (rainbow bands sweeping over the emote, or flash), and **On screen**: animation speed (0.25–4×),
    its own size, display time and position (empty = **Settings → Overlay**), copies (up to 10 at random spots), tilt and mirror.
 4. Chat bots / Streamer.bot / a hardware deck can fire too, with the links from **Settings → Spawn links for bots**:

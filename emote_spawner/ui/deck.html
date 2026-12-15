@@ -147,6 +147,13 @@ select.field { cursor: pointer; }
 .fx-shrink { animation: shrink 1.6s ease-in infinite alternate; }
 .fx-zoom { animation: zoom 1.6s cubic-bezier(.5,0,1,.5) infinite alternate; }
 .fx-float { animation: float 1.6s ease-in-out infinite alternate; }
+.fx-walk { animation: walk .5s ease-in-out infinite; transform-origin: bottom center; }
+.fx-run { animation: run .26s ease-in-out infinite; transform-origin: bottom center; }
+.fx-throw { animation: spin .6s linear infinite; }
+.fx-fly-by { animation: flap .35s ease-in-out infinite; }
+.fx-drop { animation: drop 1.8s linear infinite; transform-origin: bottom center; }
+.fx-peek { animation: peek 2.4s ease-in-out infinite; transform-origin: bottom center; }
+.fx-spiral-out { animation: spiral-out 2.4s ease-in infinite; }
 @keyframes shake { 0%,100% { transform: translate(0,0) rotate(0); } 25% { transform: translate(-8px,4px) rotate(-6deg); }
   50% { transform: translate(7px,-5px) rotate(5deg); } 75% { transform: translate(-5px,-4px) rotate(-4deg); } }
 @keyframes bounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-30px); } }
@@ -161,6 +168,17 @@ select.field { cursor: pointer; }
 @keyframes shrink { from { transform: scale(1.1); } to { transform: scale(.4); } }
 @keyframes zoom { from { transform: scale(.6); } to { transform: scale(1.9); } }
 @keyframes float { from { transform: translateY(20px); } to { transform: translateY(-40px); } }
+@keyframes walk { 0%,100% { transform: rotate(-6deg); } 25%,75% { transform: translateY(-10px); } 50% { transform: rotate(6deg); } }
+@keyframes run { 0%,100% { transform: rotate(12deg); } 50% { transform: translateY(-16px) rotate(16deg); } }
+@keyframes flap { 50% { transform: scaleY(.8) rotate(-6deg); } }
+@keyframes drop { 0% { transform: translateY(-170px); animation-timing-function: ease-in; }
+  30% { transform: translateY(0) scale(1.2,.8); animation-timing-function: ease-out; } 40% { transform: translateY(-15%); animation-timing-function: ease-in; }
+  48% { transform: translateY(0) scale(1.08,.92); animation-timing-function: ease-out; } 55% { transform: translateY(-4%); animation-timing-function: ease-in; }
+  62%, 100% { transform: translateY(0); } }
+@keyframes peek { 0%, 100% { transform: translateY(150px); } 20%, 80% { transform: translateY(50px); }
+  40% { transform: translateY(50px) rotate(-8deg); } 60% { transform: translateY(50px) rotate(8deg); } }
+@keyframes spiral-out { 0% { transform: scale(0); } 10% { transform: scale(1.15); } 15%, 60% { transform: scale(1) rotate(0); }
+  100% { transform: scale(0) rotate(900deg); } }
 @media (prefers-reduced-motion: reduce) { [class*="fx-"], [class*="c-"], .c-rainbow::after { animation: none; } .pad, .fire { transition: none; } }
 </style>
 </head>
