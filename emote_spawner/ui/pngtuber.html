@@ -14,8 +14,9 @@
   @keyframes twinkle { from { transform: scale(0) rotate(0); opacity: 1; } 45% { transform: scale(1) rotate(45deg); opacity: 1; }
                        to { transform: scale(0) rotate(90deg); opacity: 0; } }
   img { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
-  img { opacity: 0; transition: opacity 0.1s; }  /* frames crossfade instead of snapping */
-  img.on { opacity: 1; }
+  /* frames fade over idle, which stays fully visible underneath: two half-faded frames would let the background through */
+  img { opacity: 0; transition: opacity 0.1s; }
+  img.on, img.base { opacity: 1; }
 </style>
 </head>
 <body>
@@ -35,7 +36,10 @@ function show() {
   // missing frames fall back: no blink image keeps the eyes open, no talk image keeps the idle one
   const want = (talking ? "talk" : "idle") + (blinking ? "_blink" : "");
   const pick = [want, want.replace("_blink", ""), "idle", "talk"].find((f) => frames[f]);
-  for (const [f, img] of Object.entries(imgs)) img.classList.toggle("on", f === pick);
+  for (const [f, img] of Object.entries(imgs)) {
+    img.classList.toggle("on", f === pick);
+    img.classList.toggle("base", f === "idle" && !!frames.idle);
+  }
 }
 
 function apply(msg) {
