@@ -37,7 +37,7 @@ def store_character(src: Path, folder: Path, remove_background: bool) -> str:
         raise ValueError("That file is not an image Emote Deck can read")
     if too_big:
         raise ValueError("That image is too large; keep it under 2000 by 2000 pixels")
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     name = f"character-{time.time_ns()}"  # a new name per upload, so the browser source never shows a cached old one
     if remove_background:
         with Image.open(src) as img:

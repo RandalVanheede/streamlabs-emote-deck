@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emote Deck PNGtuber</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  /* the avatar fills the source's height, standing on its bottom edge */
+  #hop, #bob { position: absolute; inset: 0; }
+  #bob.bounce.talking { animation: bob 0.32s ease-in-out infinite alternate; }
+  @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-2.5%); } }
+  img { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
+  img[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="hop"><div id="bob">
+  <img data-frame="idle" alt="" hidden>
+  <img data-frame="talk" alt="" hidden>
+  <img data-frame="idle_blink" alt="" hidden>
+  <img data-frame="talk_blink" alt="" hidden>
+</div></div>
+<script>
+const imgs = Object.fromEntries([...document.querySelectorAll("img")].map((i) => [i.dataset.frame, i]));
+let frames = {}, talking = false, blinking = false;
+
+function show() {
+  // missing frames fall back: no blink image keeps the eyes open, no talk image keeps the idle one
+  const want = (talking ? "talk" : "idle") + (blinking ? "_blink" : "");
+  const pick = [want, want.replace("_blink", ""), "idle", "talk"].find((f) => frames[f]);
+  for (const [f, img] of Object.entries(imgs)) img.hidden = f !== pick;
+  document.getElementById("bob").classList.toggle("talking", talking);
+}
+
+function apply(msg) {
+  if (msg.frames) {
+    frames = msg.frames;
+    for (const [f, img] of Object.entries(imgs)) if (frames[f] && img.getAttribute("src") !== frames[f]) img.src = frames[f];  // all loaded up front: no flicker on a switch
+    document.getElementById("bob").classList.toggle("bounce", msg.bounce);
+  }
+  if ("talking" in msg) talking = msg.talking;
+  if (msg.hop) document.getElementById("hop").animate(
+    [{ transform: "translateY(0)" }, { transform: "translateY(-8%)", offset: 0.4 }, { transform: "translateY(0)" }],
+    { duration: 450, easing: "ease-out" });
+  show();
+}
+
+(function blink() {  // every 2.5 to 6 seconds, for 0.14 s
+  setTimeout(() => {
+    blinking = true; show();
+    setTimeout(() => { blinking = false; show(); blink(); }, 140);
+  }, 2500 + Math.random() * 3500);
+})();
+
+const events = new EventSource("/pngtuber-events");
+let bootId = null;
+events.addEventListener("hello", (e) => {
+  if (bootId && e.data !== bootId) location.reload();  // the app restarted (maybe updated): load the new page
+  bootId = e.data;
+});
+events.onmessage = (e) => apply(JSON.parse(e.data));
+</script>
+</body>
+</html>

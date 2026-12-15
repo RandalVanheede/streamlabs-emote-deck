@@ -169,6 +169,11 @@ select.field { cursor: pointer; }
 #remote-qr { width: 200px; height: 200px; border-radius: 12px; background: #fff; image-rendering: pixelated; flex: none; }
 .check { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--led); cursor: pointer; }
+.level { flex: 1; height: 12px; border-radius: 6px; background: var(--well); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); position: relative; overflow: hidden; }
+.level > i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--muted); transition: width .08s linear; }
+.level.talking > i { background: var(--led); }
+.level > b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); }
+.checker { height: 56px; border-radius: 6px; background: repeating-conic-gradient(#888 0 25%, #ccc 0 50%) 0 0 / 14px 14px; }
 .swatch { width: 44px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
 .sched-row .field { flex: 0 1 auto; }
 
@@ -499,6 +504,38 @@ select.field { cursor: pointer; }
       <div id="schedule" style="display: flex; flex-direction: column; gap: 8px"></div>
       <div class="row"><button type="button" class="ghost" id="sched-add">Add a stream</button></div>
     </section>
+    <section aria-labelledby="tuber-h">
+      <h3 id="tuber-h">PNGtuber</h3>
+      <p>An avatar that switches to its talking image while you speak, blinks now and then, and hops when an emote fires.
+        Add this browser source to your scenes, sized to where the avatar should stand.</p>
+      <div class="row">
+        <label for="tuber-url">Browser source</label>
+        <input id="tuber-url" class="field" readonly>
+        <button type="button" class="ghost" data-copy="tuber-url">Copy</button>
+      </div>
+      <label class="check"><input type="checkbox" id="tuber-on"> Turn on (listens to your microphone)</label>
+      <div class="row">
+        <label for="tuber-mic">Microphone</label>
+        <select id="tuber-mic" class="field"></select>
+      </div>
+      <div class="row">
+        <label>Level</label>
+        <div class="level" id="tuber-level" aria-hidden="true"><i></i><b></b></div>
+      </div>
+      <div class="row">
+        <label for="tuber-threshold">Talk above</label>
+        <input id="tuber-threshold" class="fader" type="range" min="1" max="100" step="1">
+      </div>
+      <p id="tuber-status" role="status"></p>
+      <p>Speak normally and drag <b>Talk above</b> just over the level when you're quiet; the bar turns amber while it counts as talking.
+        Windows: if the level never moves, turn on <b>Settings, Privacy, Microphone, Let desktop apps access your microphone</b>.</p>
+      <div id="tuber-frames" style="display: flex; flex-direction: column; gap: 8px"></div>
+      <p id="tuber-upload-status" role="status"></p>
+      <label class="check"><input type="checkbox" id="tuber-cutout"> Remove background when uploading (for images that aren't transparent)</label>
+      <label class="check"><input type="checkbox" id="tuber-bounce"> Bounce while talking</label>
+      <label class="check"><input type="checkbox" id="tuber-hop"> Hop when an emote fires</label>
+      <p>Idle is needed; the others are optional. Without a talking image the avatar only bounces, without blink images it doesn't blink.</p>
+    </section>
     <section aria-labelledby="cd-h">
       <h3 id="cd-h">Cooldowns</h3>
       <p>Limit how often chat commands and bot links can fire, so spam can't make the overlay flicker.
@@ -560,6 +597,7 @@ select.field { cursor: pointer; }
   </form>
 </dialog>
 
+<input type="file" id="pick-tuber" accept=".png,.gif,.jpg,.jpeg,.webp" hidden>
 <input type="file" id="pick-puller" accept=".png,.gif,.jpg,.jpeg,.webp" hidden>
 <input type="file" id="pick-images" accept=".png,.gif,.jpg,.jpeg,.webp" multiple hidden>
 <input type="file" id="pick-sound" accept=".mp3,.wav,.ogg" hidden>
@@ -898,7 +936,73 @@ function renderSettings() {
   $("link-one").value = `${base}EMOTE?token=${settings.token}`;
   $("link-example").textContent = emotes[0] ? emotes[0].filename : "angry.png";
   renderScreens();
+  renderTuber();
 }
+
+// PNGtuber
+const TUBER_FRAMES = { idle: "Idle", talk: "Talking", idle_blink: "Blink", talk_blink: "Talking + blink" };
+let tuberFrame = null;
+function renderTuber() {
+  const t = settings.pngtuber;
+  $("tuber-on").checked = t.enabled;
+  $("tuber-threshold").value = t.threshold;
+  $("tuber-level").querySelector("b").style.left = t.threshold + "%";
+  $("tuber-bounce").checked = t.bounce;
+  $("tuber-hop").checked = t.hop;
+  if (!t.enabled) $("tuber-level").querySelector("i").style.width = "0";
+  if (![...$("tuber-mic").options].some((o) => o.value === t.mic)) $("tuber-mic").append(new Option(t.mic, t.mic));
+  $("tuber-mic").value = t.mic;
+  $("tuber-frames").replaceChildren(...Object.entries(TUBER_FRAMES).map(([f, name]) => {
+    const row = document.createElement("div"), label = document.createElement("label"), img = document.createElement("img");
+    const up = document.createElement("button"), remove = document.createElement("button");
+    row.className = "row";
+    label.textContent = name;
+    img.className = "checker";
+    img.alt = `${name} image`;
+    img.hidden = !t[f];
+    if (t[f]) img.src = `/pngtuber/frame/${f}/${enc(t[f])}`;
+    up.type = remove.type = "button";
+    up.className = remove.className = "ghost";
+    up.textContent = t[f] ? "Replace…" : "Upload…";
+    up.setAttribute("aria-label", `Upload ${name} image`);
+    up.onclick = () => { tuberFrame = f; $("pick-tuber").click(); };
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove ${name} image`);
+    remove.hidden = !t[f];
+    remove.onclick = () => saveSetting({ pngtuber: { ...settings.pngtuber, [f]: "" } });
+    row.append(label, img, up, remove);
+    return row;
+  }));
+}
+async function loadMics() {
+  const mics = await api("GET", "/pngtuber/mics");
+  $("tuber-mic").replaceChildren(new Option("Default microphone", ""), ...mics.map((m) => new Option(m, m)));
+  renderTuber();
+}
+const saveTuber = (changes) => saveSetting({ pngtuber: { ...settings.pngtuber, ...changes } });
+$("tuber-on").onchange = () => saveTuber({ enabled: $("tuber-on").checked });
+$("tuber-mic").onchange = () => saveTuber({ mic: $("tuber-mic").value });
+$("tuber-threshold").oninput = () => ($("tuber-level").querySelector("b").style.left = $("tuber-threshold").value + "%");
+$("tuber-threshold").onchange = () => saveTuber({ threshold: Number($("tuber-threshold").value) });
+$("tuber-bounce").onchange = () => saveTuber({ bounce: $("tuber-bounce").checked });
+$("tuber-hop").onchange = () => saveTuber({ hop: $("tuber-hop").checked });
+$("pick-tuber").onchange = async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file || !tuberFrame) return;
+  $("tuber-upload-status").textContent = "Processing…";
+  try { settings = await api("POST", `/pngtuber/frame/${tuberFrame}?filename=${enc(file.name)}&remove_background=${$("tuber-cutout").checked}`, file); renderTuber(); $("tuber-upload-status").textContent = ""; }
+  catch (err) { $("tuber-upload-status").textContent = err.message; }
+};
+setInterval(async () => {  // live level meter, only while the PNGtuber page of Settings is open and the mic is on
+  const section = $("tuber-h").closest("section");
+  if (!$("settings").open || section.hidden || !settings.pngtuber || !settings.pngtuber.enabled) return;
+  try {
+    const r = await api("GET", "/pngtuber/level");
+    $("tuber-level").querySelector("i").style.width = r.level + "%";
+    $("tuber-level").classList.toggle("talking", r.talking);
+  } catch {}
+}, 100);
 
 // Stream screens
 const SCREENS = { "": "Nothing", starting: "Starting soon", brb: "Be right back", ending: "Ending soon", offline: "Offline", bar: "Top bar" };
@@ -1060,6 +1164,7 @@ $("open-settings").onclick = async () => {
   renderSettings();
   $("settings").showModal();
   loadRemote();
+  loadMics().catch((err) => hint(err.message, true));
 };
 async function loadRemote() {
   try {
@@ -1169,6 +1274,10 @@ async function pollOverlay() {
     $("screens-status").textContent = info.screens ? "Stream screens source connected." : "No stream screens source open.";
     $("socket-status").textContent = info.socket === "off" ? "Top bar names don't update (no socket token)." : `Socket API: ${info.socket}`;
     renderScreenNow(info.screen);
+    $("tuber-url").value = info.pngtuber_url;
+    $("tuber-status").textContent = info.mic === "off" ? "Off: the microphone is not used." :
+      `${info.mic} ${info.pngtubers ? "PNGtuber source connected." : "No PNGtuber source open."}` +
+      (settings.pngtuber && !settings.pngtuber.idle && !settings.pngtuber.talk ? " Upload an idle image below." : "");
     loadScenes().catch(() => {});  // a scene hiccup must not blank the other status lines
     $("remote-status").textContent = info.remote === "off" ? "" : info.remote;
     $("chat-status").textContent = info.chat === "off" ? "Chat commands are off." : `Chat: ${info.chat}`;

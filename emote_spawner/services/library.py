@@ -23,6 +23,9 @@ SCREENS = ("starting", "brb", "ending", "offline", "bar")  # must match the scre
 BAR_ITEMS = ("cheer", "sub", "follow", "donation")
 DEFAULT_PULLER = {"image": "", "size": 21, "x": 50, "y": 0}  # transition character: uploaded file ("" = built-in mascot), vw / % / vw
 DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
+PNGTUBER_FRAMES = ("idle", "talk", "idle_blink", "talk_blink")  # uploaded file names, "" = none
+# enabled opens the mic; mic "" = system default; bounce while talking; hop when an emote fires
+DEFAULT_PNGTUBER = {**{f: "" for f in PNGTUBER_FRAMES}, "enabled": False, "mic": "", "threshold": 30, "bounce": True, "hop": True}
 
 
 # App-wide settings (settings.json): default value and validator per key. "token" is managed by the library itself.
@@ -79,6 +82,11 @@ SETTINGS = {
                and _number(5, 60)(v["size"]) and _number(0, 100)(v["x"]) and _number(-40, 40)(v["y"]),
                "Transition character: an uploaded image (or none), size 5 to 60, left 0 to 100, up/down -40 to 40"),
     "recent": ({}, _recent, "Latest supporters are names and details of at most 40 characters"),
+    "pngtuber": (DEFAULT_PNGTUBER, lambda v: isinstance(v, dict) and set(v) == set(DEFAULT_PNGTUBER)
+                 and all(isinstance(v[f], str) and len(v[f]) <= 200 and "/" not in v[f] and "\\" not in v[f] for f in PNGTUBER_FRAMES)
+                 and isinstance(v["mic"], str) and len(v["mic"]) <= 200 and _number(1, 100)(v["threshold"])
+                 and all(isinstance(v[k], bool) for k in ("enabled", "bounce", "hop")),
+                 "PNGtuber: uploaded images (or none), a microphone name, threshold 1 to 100 (0 would count silence as talking), and on/off switches"),
 }
 
 def _optional(valid):

@@ -716,6 +716,65 @@ def main():
     except SystemExit as e:
         assert e.code == 1 and "ImportError" in shown[0], shown
 
+    # PNGtuber: page, frame uploads, talking from the mic level (a fake mic: the test machine may have a real one), hops
+    from emote_spawner.services.pngtuber import level_of
+    import array, math
+    assert level_of(b"") == 0 and level_of(bytes(2048)) == 0
+    assert level_of(array.array("h", [32767, -32767] * 512).tobytes()) > 99
+    quiet = array.array("h", [int(32767 * 10 ** (-30 / 20) * math.sqrt(2) * math.sin(i / 5)) for i in range(4096)]).tobytes()
+    assert 45 < level_of(quiet) < 55, level_of(quiet)  # -30 dBFS sine: halfway between -60 and 0
+    page = urllib.request.urlopen(base + "/pngtuber").read().decode()
+    assert all(f'data-frame="{f}"' in page for f in ("idle", "talk", "idle_blink", "talk_blink")), "frame missing from pngtuber.html"
+
+    class FakeMic:
+        level, status, opened = 0.0, "off", []
+        def start(self, device): self.opened.append(device); self.status = "Listening."
+        def stop(self): self.level, self.status = 0.0, "off"
+
+    server.mic = mic = FakeMic()
+    tuber = []
+
+    def listen_tuber():
+        with urllib.request.urlopen(base + "/pngtuber-events", timeout=10) as r:
+            for line in r:
+                if line.startswith(b"data:") and line[5:].strip().startswith(b"{"):
+                    tuber.append(json.loads(line[5:]))
+                    if tuber[-1].get("hop"):  # the last thing checked: disconnect
+                        return
+
+    threading.Thread(target=listen_tuber, daemon=True).start()
+    assert wait_for(lambda: tuber and call("GET", "/api/info")["pngtubers"] == 1)
+    assert tuber[0] == {"frames": {"idle": "", "talk": "", "idle_blink": "", "talk_blink": ""}, "bounce": True, "talking": False}, tuber[0]
+    assert not mic.opened and call("GET", "/api/info")["mic"] == "off"  # never opened while off
+    idle = call("POST", "/api/pngtuber/frame/idle?filename=me.png", body=png_bytes("blue"))["pngtuber"]["idle"]
+    assert wait_for(lambda: tuber[-1].get("frames", {}).get("idle") == f"/pngtuber/frame/idle/{idle}")
+    assert urllib.request.urlopen(base + tuber[-1]["frames"]["idle"]).status == 200
+    idle2 = call("POST", "/api/pngtuber/frame/idle?filename=me.png", body=png_bytes("green"))["pngtuber"]["idle"]
+    assert idle2 != idle and status("GET", f"/pngtuber/frame/idle/{idle}", deck=False) == 404  # the old one is gone
+    assert status("GET", f"/pngtuber/frame/talk/{idle2}", deck=False) == 404  # only under its own frame
+    assert status("POST", "/api/pngtuber/frame/mouth?filename=me.png", body=png_bytes("red")) == 404
+    assert status("POST", "/api/pngtuber/frame/talk?filename=me.png", body=b"nope") == 400
+    assert status("POST", "/api/pngtuber/frame/talk?filename=me.png", body=png_bytes("red"), deck=False) == 403
+    tcfg = call("GET", "/api/settings")["pngtuber"]
+    for bad in ({**tcfg, "threshold": 101}, {**tcfg, "threshold": 0}, {**tcfg, "enabled": "yes"}, {**tcfg, "idle": "../settings.json"}, {"enabled": True}):
+        assert status("PATCH", "/api/settings", body=json.dumps({"pngtuber": bad}).encode(), headers={"Content-Type": "application/json"}) == 400, bad
+    patch_settings({"pngtuber": {**tcfg, "enabled": True, "mic": "USB mic", "threshold": 40}})
+    assert mic.opened == ["USB mic"] and call("GET", "/api/info")["mic"] == "Listening."
+    mic.level = 39
+    time.sleep(0.2)
+    assert not call("GET", "/api/pngtuber/level")["talking"]
+    mic.level = 41
+    assert wait_for(lambda: tuber[-1] == {"talking": True}) and call("GET", "/api/pngtuber/level") == {"level": 41, "talking": True, "status": "Listening."}
+    mic.level = 5
+    time.sleep(0.1)
+    assert call("GET", "/api/pngtuber/level")["talking"]  # held for a moment between words
+    assert wait_for(lambda: tuber[-1] == {"talking": False})
+    patch_settings({"pngtuber": {**tcfg, "enabled": False}})
+    assert call("GET", "/api/info")["mic"] == "off"
+    call("POST", "/api/emotes?filename=hop.png", png_bytes("red"))
+    call("POST", "/api/spawn/hop.png")
+    assert wait_for(lambda: tuber[-1] == {"hop": True})
+
     server.stop()
     assert not server._thread.is_alive(), "server did not shut down with an overlay connected"
     print("OK")

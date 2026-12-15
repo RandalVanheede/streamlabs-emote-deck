@@ -63,6 +63,14 @@ python -m emote_spawner
    The top bar's cheer, sub, follow and donation names come from the Streamlabs **Socket API**: on streamlabs.com open
    **Settings → API Settings → API Tokens**, copy **Your Socket API Token** and paste it in the same section. The app
    keeps the latest of each in `settings.json`, so they survive a restart.
+10. PNGtuber: an avatar that shows its talking image while you speak. In **Settings → PNGtuber** upload an idle image
+   (needed) and optionally talking, blink and talking + blink images (transparent PNGs, or tick **Remove background**),
+   add a **Browser Source** with `http://127.0.0.1:8765/pngtuber` sized to where the avatar should stand, and tick
+   **Turn on**. Pick the microphone and drag **Talk above** just over your quiet level (the meter turns amber while it
+   counts as talking; it keeps talking 0.25 s after you stop). It blinks every 2.5–6 s, can bounce while talking and
+   hop when an emote fires. The app only opens the microphone while this is on; the sound never leaves your PC, only
+   the talking on/off goes to the page. Windows: allow **Privacy → Microphone → Let desktop apps access your microphone**.
+   Linux from source needs PortAudio (`apt install libportaudio2`).
 
 Each spawn shows for the display time (default 3 s) with a quick (0.15 s) fade in and out, in the centre or at a
 random spot, at the size you pick (**Settings → Overlay**). Emotes without an animation also pop in with a bounce.
@@ -72,7 +80,7 @@ once (no loop). A new spawn replaces the one on screen, image and sound.
 The app window is a web page (`emote_spawner/ui/deck.html`) shown with pywebview: Edge WebView2 on Windows
 (built into Windows 10/11), WebKit on macOS. Its `/api/*` calls are refused unless they come from the app itself.
 
-Other endpoints: `/images` (list), `/health`, `/static/{filename}`, `/screen-state` and `/screen-events` (what the stream screens show).
+Other endpoints: `/images` (list), `/health`, `/static/{filename}`, `/screen-state` and `/screen-events` (what the stream screens show), `/pngtuber-events` (avatar images, talking, hops).
 
 ## Self-check
 ```bash

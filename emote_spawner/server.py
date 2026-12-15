@@ -25,8 +25,10 @@ from emote_spawner import __version__
 from emote_spawner.services import updater
 from emote_spawner.services.chat import TWITCH_IRC, run_chat
 from emote_spawner.services.library import (
-    ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, BAR_ITEMS, COLORS, POSITIONS, MAX_FILE_SIZE_MB, SCREENS, Library, LibraryError,
+    ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, BAR_ITEMS, COLORS, POSITIONS, MAX_FILE_SIZE_MB, PNGTUBER_FRAMES, SCREENS,
+    Library, LibraryError,
 )
+from emote_spawner.services.pngtuber import Mic, input_devices
 from emote_spawner.services.screens import StreamlabsSocket, store_character, upcoming
 from emote_spawner.services.streamlabs import Streamlabs
 from emote_spawner.services.twitch import OAUTH, TwitchAccount, TwitchAuthError
@@ -35,6 +37,8 @@ LIST_COOLDOWN = 60  # seconds between two "!emotes" answers, so viewers can't ma
 DECK_HTML = Path(__file__).parent / "ui" / "deck.html"
 REMOTE_HTML = Path(__file__).parent / "ui" / "remote.html"
 SCREENS_HTML = Path(__file__).parent / "ui" / "screens.html"
+PNGTUBER_HTML = Path(__file__).parent / "ui" / "pngtuber.html"
+TALK_HOLD = 0.25  # seconds the avatar keeps talking after the level drops, so it doesn't flicker between words
 SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "schedule", "bar_items", "recent", "puller")
 SOCKET_URL = "wss://sockets.streamlabs.com/socket.io/"  # Streamlabs Socket API (latest cheer, sub, follow, donation)
 APP_ICON = Path(__file__).parent / "ui" / "icon.png"  # inside the package so --collect-data bundles it
@@ -281,6 +285,12 @@ class HTTPServerManager:
         self._screen_since = time.time()  # the Ending soon timer counts from here
         self.socket = StreamlabsSocket()
         self._socket_task: asyncio.Task | None = None
+        self.mic = Mic()
+        self._mic_task: asyncio.Task | None = None
+        self._mic_lock = asyncio.Lock()  # two quick on/off toggles must not open two streams
+        self._tuber_clients: set[asyncio.Queue] = set()
+        self._talking = False
+        self._threshold = 100  # "Talk above"; kept in memory so the 20 Hz watcher never reads settings.json
         self._remote_server: uvicorn.Server | None = None
         self._remote_task: asyncio.Task | None = None
         self._remote_lock = asyncio.Lock()  # two quick on/off toggles must not interleave
@@ -314,6 +324,7 @@ class HTTPServerManager:
             self._restart_streamlabs()
             self._restart_socket()
             await self._restart_remote()
+            await self._restart_mic()
             auto_list = asyncio.create_task(self._auto_post_list())
             update_check = None
             if getattr(self.config, "can_update", False) and __version__ != "dev":
@@ -326,6 +337,9 @@ class HTTPServerManager:
                 if task:
                     task.cancel()
             await self._stop_remote()
+            if self._mic_task:
+                self._mic_task.cancel()
+            self.mic.stop()
 
         app = FastAPI(title="StreamLabs Emote Spawner", lifespan=lifespan)
         # DNS rebinding: a website re-pointing its own domain at 127.0.0.1 would otherwise read our pages as same-origin
@@ -407,6 +421,23 @@ class HTTPServerManager:
         async def screen_state():
             return self.screen_state()
 
+        # PNGtuber avatar: its own Browser Source
+        @app.get("/pngtuber", include_in_schema=False)
+        async def pngtuber_page():
+            return FileResponse(PNGTUBER_HTML, headers={"Cache-Control": "no-cache"})
+
+        @app.get("/pngtuber/frame/{frame}/{name}", include_in_schema=False)
+        async def pngtuber_frame(frame: str, name: str):
+            """An uploaded avatar image; only the current one per frame (each upload gets a new name, so it can be cached)."""
+            path = self.library.library_dir / "pngtuber" / frame / name
+            if frame not in PNGTUBER_FRAMES or name != self.library.app_settings()["pngtuber"][frame] or not path.is_file():
+                raise HTTPException(status_code=404)
+            return FileResponse(path)
+
+        @app.get("/pngtuber-events")
+        async def pngtuber_events(request: Request):
+            return event_stream(request, self._tuber_clients, self.tuber_state())
+
         @app.get("/", include_in_schema=False)
         async def deck():
             return FileResponse(DECK_HTML)
@@ -443,7 +474,8 @@ class HTTPServerManager:
         @api.get("/info")
         async def info():
             return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS, "colors": COLORS, "positions": POSITIONS,
-                    "screens_url": f"{self.base_url}/screens", "screens": len(self._screen_clients), "screen": self.screen, "socket": self.socket.status + (f". Last event: {self.socket.last_event}" if self.socket.last_event else ""),
+                    "screens_url": f"{self.base_url}/screens", "screens": len(self._screen_clients), "screen": self.screen,
+                    "pngtuber_url": f"{self.base_url}/pngtuber", "pngtubers": len(self._tuber_clients), "mic": self.mic.status, "socket": self.socket.status + (f". Last event: {self.socket.last_event}" if self.socket.last_event else ""),
                     "chat": self.chat_status, "streamlabs": self.streamlabs.status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
                     "hotkeys": self.hotkey_status, "remote": self.remote_status,
                     "version": __version__, "update": self.update and self.update["version"]}
@@ -472,7 +504,33 @@ class HTTPServerManager:
                 self._on_scene_change()  # the current Streamlabs scene may show another screen now
             if any(result[k] != old[k] for k in SCREEN_SETTINGS):
                 self._push_screens()
+            new, was = result["pngtuber"], old["pngtuber"]
+            self._threshold = new["threshold"]  # takes effect on the next tick
+            if (new["enabled"], new["mic"]) != (was["enabled"], was["mic"]):
+                await self._restart_mic()
+            if new != was:
+                self._push_tuber(self.tuber_state())
             return result
+
+        @api.post("/pngtuber/frame/{frame}")
+        async def upload_frame(request: Request, frame: str, filename: str, remove_background: bool = False):
+            if frame not in PNGTUBER_FRAMES:
+                raise HTTPException(status_code=404, detail="Unknown frame")
+            with tempfile.TemporaryDirectory() as tmp:
+                src = await upload(request, filename, tmp)
+                try:
+                    name = await asyncio.to_thread(store_character, src, self.library.library_dir / "pngtuber" / frame, remove_background)
+                except ValueError as e:
+                    raise HTTPException(status_code=400, detail=str(e))
+            return await update_settings({"pngtuber": {**self.library.app_settings()["pngtuber"], frame: name}})
+
+        @api.get("/pngtuber/mics")
+        async def mics():
+            return await asyncio.to_thread(input_devices)
+
+        @api.get("/pngtuber/level")
+        async def mic_level():
+            return {"level": round(self.mic.level, 1), "talking": self._talking, "status": self.mic.status}
 
         @api.post("/screens/character")
         async def upload_character(request: Request, filename: str, remove_background: bool = False):
@@ -793,6 +851,50 @@ class HTTPServerManager:
             for queue in self._screen_clients:
                 queue.put_nowait(state)
 
+    async def _restart_mic(self):
+        """Open the microphone while the PNGtuber is on (never otherwise), and follow its level. Runs on the server loop."""
+        async with self._mic_lock:
+            if self._mic_task:
+                self._mic_task.cancel()
+                self._mic_task = None
+            cfg = self.library.app_settings()["pngtuber"]  # read inside the lock: the latest toggle wins
+            self._threshold = cfg["threshold"]
+            await asyncio.to_thread(self.mic.stop)
+            if cfg["enabled"]:
+                await asyncio.to_thread(self.mic.start, cfg["mic"])
+                self._mic_task = asyncio.create_task(self._watch_mic())
+            self._set_talking(False)
+
+    async def _watch_mic(self):
+        """20 times a second: talking from when the level reaches the threshold until it stayed below it for TALK_HOLD."""
+        quiet_since = None
+        while True:
+            await asyncio.sleep(0.05)
+            now = time.monotonic()
+            if self.mic.level >= self._threshold:
+                quiet_since = None
+                self._set_talking(True)
+            elif self._talking:
+                quiet_since = quiet_since or now
+                if now - quiet_since >= TALK_HOLD:
+                    self._set_talking(False)
+
+    def _set_talking(self, talking: bool):
+        if talking != self._talking:
+            self._talking = talking
+            self._push_tuber({"talking": talking})
+
+    def tuber_state(self) -> dict:
+        """Everything the PNGtuber page shows; sent on connect and after every settings change."""
+        cfg = self.library.app_settings()["pngtuber"]
+        return {"frames": {f: cfg[f] and f"/pngtuber/frame/{f}/{cfg[f]}" for f in PNGTUBER_FRAMES},
+                "bounce": cfg["bounce"], "talking": self._talking}
+
+    def _push_tuber(self, message: dict):
+        """Send to every open PNGtuber page. Must run on the server loop."""
+        for queue in self._tuber_clients:
+            queue.put_nowait(message)
+
     def scene_state(self) -> dict:
         sl = self.streamlabs
         return {"status": sl.status, "scenes": sl.scenes, "active": sl.active}
@@ -893,6 +995,8 @@ class HTTPServerManager:
                 event[key] = app[key]
         for queue in self._clients:
             queue.put_nowait(event)
+        if self._tuber_clients and app["pngtuber"]["hop"]:
+            self._push_tuber({"hop": True})
         return {**event, "overlays": len(self._clients)}
 
     @property
