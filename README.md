@@ -64,7 +64,15 @@ python -m emote_spawner
    The top bar's cheer, sub, follow and donation names come from the Streamlabs **Socket API**: on streamlabs.com open
    **Settings → API Settings → API Tokens**, copy **Your Socket API Token** and paste it in the same section. The app
    keeps the latest of each in `settings.json`, so they survive a restart.
-10. PNGtuber: an avatar that shows its talking image while you speak. In **Settings → PNGtuber** upload an idle image
+10. Alerts: follows, subs (new, resubs, gifts), cheers (a bigger alert from **Big cheer from** bits on), power-ups,
+   raids, watch streaks and (charity) donations, shown one at a time at the top with the mascot, in the stream screen
+   colours. Add a **Browser Source** (1920×1080) with `http://127.0.0.1:8765/alerts` on top of your scenes. Twitch alerts
+   come from Twitch **EventSub** through **Connect Twitch** (step 5), logged in as the channel owner; logins from before
+   alerts existed lack the permissions, so click **Disconnect** and connect again. Streamlabs tips come from the Socket
+   API token (step 9); without a Twitch login the socket's follows, subs and cheers show too. In **Settings → Alerts**:
+   time on screen, the big-cheer size, and per alert on/off, **Test**, a sound (mp3/wav/ogg) and its volume.
+   The top bar's latest supporters follow the same events.
+11. PNGtuber: an avatar that shows its talking image while you speak. In **Settings → PNGtuber** upload an idle image
    (needed) and optionally talking, blink and talking + blink images (transparent PNGs, or tick **Remove background**),
    add a **Browser Source** with `http://127.0.0.1:8765/pngtuber` sized to where the avatar should stand, and tick
    **Turn on**. Pick the microphone and drag **Talk above** just over your quiet level (the meter turns amber while it

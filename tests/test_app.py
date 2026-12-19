@@ -195,6 +195,104 @@ def fake_socket_api():
     return f"ws://127.0.0.1:{state['port']}/socket.io/", seen
 
 
+def fake_eventsub():
+    """Twitch Helix (/users, /eventsub/subscriptions) and the EventSub WebSocket. The first connection welcomes, waits
+    for the subscriptions, sends a few events (one twice), then asks to move to /moved, which sends a watch streak.
+    Charity is refused with 403 (an old login without that scope)."""
+    subs, loop, state, ready = [], asyncio.new_event_loop(), {}, threading.Event()
+
+    class Helix(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def reply(self, code, body):
+            self.send_response(code)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def do_GET(self):
+            ok = self.headers.get("Authorization") == "Bearer tok1" and self.headers.get("Client-Id") == "cid"
+            self.reply(200 if ok else 401, {"data": [{"id": "42", "login": "streamer"}]} if ok else {})
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            subs.append(body)
+            self.reply(403 if body["type"] == "channel.charity_campaign.donate" else 202, {"data": [{"status": "enabled"}]})
+
+    helix = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Helix)
+    threading.Thread(target=helix.serve_forever, daemon=True).start()
+
+    def note(sub_type, event, mid):
+        return json.dumps({"metadata": {"message_id": mid, "message_type": "notification", "subscription_type": sub_type},
+                           "payload": {"event": event}})
+
+    def welcome(session):
+        return json.dumps({"metadata": {"message_type": "session_welcome"},
+                           "payload": {"session": {"id": session, "keepalive_timeout_seconds": 10}}})
+
+    async def handler(ws):
+        if ws.request.path == "/moved":
+            await ws.send(welcome("s2"))
+            await ws.send(note("channel.chat.notification", {"notice_type": "watch_streak", "chatter_user_name": "loyal_owl",
+                                                             "watch_streak": {"streak_count": 7}}, "m9"))
+            await asyncio.Future()
+        start = len(subs)  # the chat test logs in once before the alerts test
+        await ws.send(welcome("s1"))
+        while len(subs) - start < 8:
+            await asyncio.sleep(0.05)
+        for mid, sub_type, event in (
+            ("m1", "channel.follow", {"user_name": "new_fan"}),
+            ("m1", "channel.follow", {"user_name": "new_fan"}),  # Twitch may resend: shown once
+            ("m2", "channel.bits.use", {"user_name": "big_spender", "bits": 1500, "type": "cheer", "power_up": None}),
+            ("m3", "channel.bits.use", {"user_name": "zapper", "bits": 50, "type": "power_up",
+                                        "power_up": {"type": "gigantify_an_emote", "emote": {"id": "1", "name": "Kappa"}}}),
+            ("m4", "channel.subscribe", {"user_name": "gifted_one", "tier": "1000", "is_gift": True}),  # the gift says it
+            ("m5", "channel.subscription.gift", {"user_name": None, "is_anonymous": True, "total": 5, "tier": "2000"}),
+            ("m6", "channel.raid", {"from_broadcaster_user_name": "friendly_streamer", "viewers": 42}),
+            ("m7", "channel.chat.notification", {"notice_type": "announcement", "chatter_user_name": "mod"}),
+        ):
+            await ws.send(note(sub_type, event, mid))
+        await ws.send(json.dumps({"metadata": {"message_type": "session_reconnect"}, "payload": {"session": {
+            "reconnect_url": f"ws://127.0.0.1:{state['port']}/moved"}}}))
+        await asyncio.Future()
+
+    async def serve():
+        async with websockets.asyncio.server.serve(handler, "127.0.0.1", 0) as srv:
+            state["port"] = srv.sockets[0].getsockname()[1]
+            ready.set()
+            await asyncio.Future()
+
+    threading.Thread(target=loop.run_until_complete, args=(serve(),), daemon=True).start()
+    ready.wait(5)
+    return f"ws://127.0.0.1:{state['port']}/ws", f"http://127.0.0.1:{helix.server_port}", subs
+
+
+def check_alert_logic():
+    from emote_spawner.services.eventsub import SUBSCRIPTIONS, alert_from
+    assert alert_from("channel.follow", {"user_name": "a"}, 1000) == {"kind": "follow", "title": "New follower", "name": "a", "detail": "", "big": False}
+    assert alert_from("channel.bits.use", {"user_name": "b", "bits": 1000, "type": "cheer"}, 1000)["big"]
+    assert not alert_from("channel.bits.use", {"user_name": "b", "bits": 999, "type": "cheer"}, 1000)["big"]
+    assert alert_from("channel.bits.use", {"user_name": "c", "bits": 100, "type": "power_up", "power_up": {"type": "celebration"}}, 10)["detail"] \
+        == "On-screen celebration, 100 bits"
+    assert alert_from("channel.bits.use", {"user_name": "c", "bits": 1, "type": "custom_power_up", "custom_power_up": {"title": "Hat"}}, 10)["detail"] \
+        == "Hat, 1 bit"
+    assert alert_from("channel.subscription.message", {"user_name": "d", "tier": "3000", "cumulative_months": 1}, 10)["detail"] == "1 month, tier 3"
+    assert alert_from("channel.subscribe", {"user_name": "e", "is_gift": True}, 10) is None
+    assert alert_from("channel.charity_campaign.donate", {"user_name": "f", "charity_name": "Bees",
+                                                          "amount": {"value": 550, "decimal_places": 2, "currency": "EUR"}}, 10)["detail"] == "5.50 EUR for Bees"
+    assert alert_from("channel.charity_campaign.donate", {"user_name": "f", "amount": "junk"}, 10)["detail"] == ""
+    assert alert_from("channel.follow", {"user_name": "x" * 99}, 10)["name"] == "x" * 40  # fits the top bar validator
+    for junk in (None, [], {"notice_type": "sub"}):
+        assert alert_from("channel.chat.notification", junk, 10) is None
+    assert alert_from("channel.unknown", {}, 10) is None
+    assert alert_from("channel.bits.use", {"user_name": "g", "bits": 5, "type": "combo"}, 10) is None  # unknown bits type: no guess
+    milestone = {"notice_type": "viewer_milestone", "chatter_user_name": "h", "viewer_milestone": {"category": "watch-streak", "value": 3}}
+    assert alert_from("channel.chat.notification", milestone, 10)["detail"] == "3 streams in a row"
+    milestone["viewer_milestone"]["category"] = "something-else"
+    assert alert_from("channel.chat.notification", milestone, 10) is None
+    assert len({t for t, _, _ in SUBSCRIPTIONS}) == 8
+
+
 def check_screen_logic():
     from datetime import datetime
     from emote_spawner.services.screens import parse_event, upcoming
@@ -227,11 +325,13 @@ def check_screen_logic():
 
 def main():
     check_screen_logic()
+    check_alert_logic()
     lib = Path(tempfile.mkdtemp())
     irc_port, irc_received = fake_twitch_chat()
     oauth_url, oauth_polls = fake_twitch_oauth()
     sl_port, sl_received, sl_push = fake_streamlabs()
     socket_url, socket_seen = fake_socket_api()
+    es_url, helix_url, eventsub_subs = fake_eventsub()
 
     class Cfg:
         library_dir, host, port = lib, "127.0.0.1", 8799
@@ -240,6 +340,7 @@ def main():
         twitch_client_id, twitch_oauth = "cid", oauth_url
         streamlabs_url = f"ws://127.0.0.1:{sl_port}"
         streamlabs_socket_url = socket_url
+        eventsub_url, helix = es_url, helix_url
 
     server = HTTPServerManager(Cfg)
     assert server.start(), "server did not start"
@@ -631,6 +732,83 @@ def main():
     patch_settings({"socket_token": ""})
     assert call("GET", "/api/info")["socket"] == "off"
     patch_settings({"scene_map": {}, "colors": {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}})
+
+    # Alerts: their own browser source; Twitch events come over EventSub with the Twitch login
+    alerts_page = urllib.request.urlopen(base + "/alerts").read().decode()
+    assert "/art.js" in alerts_page and 'querySelector(".name").textContent = a.name' in alerts_page  # names as text
+    art = urllib.request.urlopen(base + "/art.js").read().decode()
+    from emote_spawner.services.library import ALERT_KINDS
+    assert all(f"{k}: [" in alerts_page and (k == "bits" or f"    {k}: `" in art) for k in ALERT_KINDS), "alert without a look or icon"
+    alert_msgs = []
+
+    def listen_alerts():
+        with urllib.request.urlopen(base + "/alert-events", timeout=30) as r:
+            for line in r:
+                if line.startswith(b"data:") and line[5:].strip().startswith(b"{"):
+                    alert_msgs.append(json.loads(line[5:]))
+                    if alert_msgs[-1].get("alert", {}).get("name") == "tipper":  # the last one checked: disconnect
+                        return
+
+    threading.Thread(target=listen_alerts, daemon=True).start()
+    assert wait_for(lambda: alert_msgs and call("GET", "/api/info")["alert_pages"] == 1)
+    assert alert_msgs[0] == {"colors": {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}}, alert_msgs
+    assert call("GET", "/api/info")["eventsub"].startswith("Log in to Twitch")
+    shown = lambda: [m["alert"] for m in alert_msgs if "alert" in m]
+    assert call("POST", "/api/alerts/test/raid")["alert_pages"] == 1
+    assert wait_for(lambda: shown() and shown()[-1]["kind"] == "raid"), alert_msgs
+    assert shown()[-1] == {"kind": "raid", "title": "Raid", "name": "TestViewer", "detail": "42 viewers", "big": False,
+                           "sound": "", "volume": 80, "duration": 6}, shown()
+    call("POST", "/api/alerts/test/bits?big=true")
+    assert wait_for(lambda: shown()[-1]["big"] and shown()[-1]["detail"] == "10000 bits")
+    assert status("POST", "/api/alerts/test/party") == 404 and status("POST", "/api/alerts/test/raid", deck=False) == 403
+    got = call("POST", "/api/alerts/sound/follow?filename=ding.mp3", b"ID3fake")["alerts"]["follow"]
+    assert got["sound"].endswith(".mp3") and got["on"], got
+    assert urllib.request.urlopen(f"{base}/alerts/sound/follow/{got['sound']}").read() == b"ID3fake"
+    assert status("POST", "/api/alerts/sound/follow?filename=ding.exe", body=b"x") == 400
+    assert status("POST", "/api/alerts/sound/party?filename=ding.mp3", body=b"x") == 404
+    assert status("GET", "/alerts/sound/follow/settings.json", deck=False) == 404
+    patch_settings({"alerts": {**call("GET", "/api/settings")["alerts"], "duration": 4, "big_bits": 1200}})
+    call("POST", "/api/alerts/test/follow")
+    assert wait_for(lambda: shown()[-1]["kind"] == "follow")
+    assert shown()[-1]["sound"] == f"/alerts/sound/follow/{got['sound']}" and shown()[-1]["duration"] == 4, shown()[-1]
+    assert call("DELETE", "/api/alerts/sound/follow")["alerts"]["follow"]["sound"] == ""
+    assert status("GET", f"/alerts/sound/follow/{got['sound']}", deck=False) == 404 and not list((lib / "alerts" / "follow").iterdir())
+    good = call("GET", "/api/settings")["alerts"]
+    for bad in ({**good, "duration": 1}, {**good, "big_bits": 1.5}, {**good, "big_bits": 1}, {**good, "follow": {"on": True}},
+                {**good, "raid": {"on": 1, "sound": "", "volume": 80}}, {**good, "raid": {"on": True, "sound": "../x.mp3", "volume": 80}},
+                {**good, "raid": {"on": True, "sound": "", "volume": 101}}, {k: v for k, v in good.items() if k != "streak"}):
+        assert status("PATCH", "/api/settings", body=json.dumps({"alerts": bad}).encode(), headers={"Content-Type": "application/json"}) == 400, bad
+    patch_settings({"alerts": {**good, "follow": {**good["follow"], "on": False}}})  # turned off: no follow alerts
+    before = len(shown())
+    login = call("POST", "/api/twitch/login")
+    assert wait_for(lambda: call("GET", "/api/info")["eventsub"].startswith("Connected, but charity_campaign.donate alerts are off")), \
+        call("GET", "/api/info")["eventsub"]
+    assert {s["type"] for s in eventsub_subs} >= {"channel.follow", "channel.bits.use", "channel.chat.notification"}, eventsub_subs
+    follow = next(s for s in eventsub_subs if s["type"] == "channel.follow")
+    assert follow["condition"] == {"broadcaster_user_id": "42", "moderator_user_id": "42"} and follow["version"] == "2"
+    assert follow["transport"] == {"method": "websocket", "session_id": "s1"}, follow
+    assert wait_for(lambda: any(a["kind"] == "streak" for a in shown())), shown()  # arrived after the move to /moved
+    new = [(a["kind"], a["title"], a["name"], a["detail"], a["big"]) for a in shown()[before:]]
+    assert new == [("bits", "Cheer", "big_spender", "1500 bits", True), ("power_up", "Power-up", "zapper", "Gigantify Kappa, 50 bits", False),
+                   ("sub", "Gifted subs", "Anonymous", "5 gift subs, tier 2", False), ("raid", "Raid", "friendly_streamer", "42 viewers", False),
+                   ("streak", "Watch streak", "loyal_owl", "7 streams in a row", False)], new
+    assert len(eventsub_subs) % 8 == 0 and all(s["transport"]["session_id"] == "s1" for s in eventsub_subs)  # the move kept them
+    recent = call("GET", "/api/settings")["recent"]
+    assert recent["follow"] == {"name": "new_fan", "detail": ""} and recent["cheer"] == {"name": "big_spender", "detail": "1500 bits"}, recent
+    assert recent["sub"] == {"name": "Anonymous", "detail": "5 gift subs, tier 2"}, recent  # top bar follows the alerts
+    server._loop.call_soon_threadsafe(server._on_supporter, "follow", {"name": "via_streamlabs", "detail": ""})
+    server._loop.call_soon_threadsafe(server._on_supporter, "donation", {"name": "tipper", "detail": "€3.00"})
+    assert wait_for(lambda: shown()[-1]["name"] == "tipper")
+    assert call("GET", "/api/settings")["recent"]["follow"]["name"] == "new_fan"  # EventSub has the Twitch ones: no doubles
+    call("POST", "/api/twitch/logout")
+    assert wait_for(lambda: call("GET", "/api/info")["eventsub"].startswith("Log in to Twitch"))
+    patch_settings({"alerts": good, "recent": {}})
+    stored = json.loads((lib / "settings.json").read_text())  # an older settings.json: a kind and a field missing
+    stored["alerts"] = {"duration": 5, "follow": {"on": False}}
+    (lib / "settings.json").write_text(json.dumps(stored))
+    old = call("GET", "/api/settings")["alerts"]
+    assert old["duration"] == 5 and old["follow"] == {"on": False, "sound": "", "volume": 80} and old["streak"]["on"], old
+    patch_settings({"alerts": old})  # and it saves again
 
     patch_settings({"streamlabs_token": ""})
     assert call("GET", "/api/scenes")["status"] == "off" and status("POST", "/api/scenes/s2") == 409

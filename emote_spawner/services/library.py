@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import time
 from pathlib import Path
 from PIL import Image as PILImage
 import shutil
@@ -28,6 +29,9 @@ PNGTUBER_RINGS = ("off", "thin", "neon", "double", "disc")  # must match the .ri
 PNGTUBER_MOTIONS = ("bounce", "hop", "jelly", "squash", "bob", "tilt", "nod", "pop", "shake", "float", "dance", "none")  # must match MOTIONS in ui/pngtuber.html
 # enabled opens the mic; mic "" = system default; motion while talking at intensity % and speed ×; hop when an emote fires;
 # a ring behind the avatar, ring_size wide and centred ring_y down, both in % of the source's height
+ALERT_KINDS = ("follow", "sub", "bits", "power_up", "raid", "streak", "donation")  # must match KINDS in ui/alerts.html
+# Alerts: seconds on screen, the cheer size that gets the big alert, and per kind on/off, an uploaded sound ("" = none), volume %
+DEFAULT_ALERTS = {"duration": 6, "big_bits": 1000, **{k: {"on": True, "sound": "", "volume": 80} for k in ALERT_KINDS}}
 DEFAULT_PNGTUBER = {**{f: "" for f in PNGTUBER_FRAMES}, "enabled": False, "mic": "", "threshold": 30,
                     "motion": "bounce", "intensity": 100, "speed": 1, "sparkles": False, "hop": True,
                     "ring": "off", "ring_color": "#ffd84a", "ring_size": 44, "ring_y": 25}
@@ -87,6 +91,12 @@ SETTINGS = {
                and isinstance(v["image"], str) and len(v["image"]) <= 200 and "/" not in v["image"] and "\\" not in v["image"]
                and _number(5, 60)(v["size"]) and _number(0, 100)(v["x"]) and _number(-40, 40)(v["y"]),
                "Transition character: an uploaded image (or none), size 5 to 60, left 0 to 100, up/down -40 to 40"),
+    "alerts": (DEFAULT_ALERTS, lambda v: isinstance(v, dict) and set(v) == set(DEFAULT_ALERTS)
+               and _number(2, 30)(v["duration"]) and isinstance(v["big_bits"], int) and _number(2, 1000000)(v["big_bits"])
+               and all(isinstance(v[k], dict) and set(v[k]) == {"on", "sound", "volume"} and isinstance(v[k]["on"], bool)
+                       and isinstance(v[k]["sound"], str) and len(v[k]["sound"]) <= 200 and "/" not in v[k]["sound"]
+                       and "\\" not in v[k]["sound"] and _number(0, 100)(v[k]["volume"]) for k in ALERT_KINDS),
+               "Alerts: 2 to 30 seconds, big cheers from 2 to 1000000 whole bits, and per alert on/off, an uploaded sound (or none) and volume 0 to 100"),
     "recent": ({}, _recent, "Latest supporters are names and details of at most 40 characters"),
     "pngtuber": (DEFAULT_PNGTUBER, lambda v: isinstance(v, dict) and set(v) == set(DEFAULT_PNGTUBER)
                  and all(isinstance(v[f], str) and len(v[f]) <= 200 and "/" not in v[f] and "\\" not in v[f] for f in PNGTUBER_FRAMES)
@@ -296,9 +306,12 @@ class Library:
         if missing:
             _write_json(path, stored)
         merged = {**{k: copy.deepcopy(default) for k, (default, _, _) in SETTINGS.items()}, **stored}  # callers may edit dicts
-        for k in ("pngtuber",):  # keys added in a later version get their default, so older settings.json stays valid
+        for k in ("pngtuber", "alerts"):  # keys added in a later version get their default, so older settings.json stays valid
             if isinstance(stored.get(k), dict):
                 merged[k] = {**copy.deepcopy(SETTINGS[k][0]), **{a: b for a, b in stored[k].items() if a in SETTINGS[k][0]}}
+                for a, default in SETTINGS[k][0].items():  # one level deeper too: each alert kind's own settings
+                    if isinstance(default, dict) and isinstance(merged[k][a], dict):
+                        merged[k][a] = {**default, **{x: y for x, y in merged[k][a].items() if x in default}}
         old = stored.get("pngtuber")
         if isinstance(old, dict) and old.get("bounce") is False and "motion" not in old:  # 0.7.0 had a bounce on/off
             merged["pngtuber"]["motion"] = "none"
@@ -323,6 +336,20 @@ class Library:
         current[key] = secrets.token_urlsafe(16)
         _write_json(self.library_dir / "settings.json", current)
         return current[key]
+
+    def store_alert_sound(self, kind: str, src: Path) -> str:
+        """Save an uploaded alert sound in alerts/<kind>/ (replacing the previous one); returns its new file name."""
+        ext = src.suffix.lower()
+        if ext not in AUDIO_EXTENSIONS:
+            raise LibraryError(f"Unsupported sound '{src.suffix}'. Allowed: {', '.join(sorted(AUDIO_EXTENSIONS))}")
+        folder = self.library_dir / "alerts" / kind
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"sound-{time.time_ns()}{ext}"  # a new name per upload, so the browser source never plays a cached old one
+        shutil.copyfile(src, folder / name)
+        for old in folder.iterdir():
+            if old.name != name:
+                old.unlink(missing_ok=True)
+        return name
 
     # A sound is stored next to its emote as "<emote filename><audio ext>", e.g. kappa.png.mp3
     def sound_for(self, filename: str) -> str | None:

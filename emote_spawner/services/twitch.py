@@ -1,4 +1,5 @@
-"""The streamer's Twitch login (device-code flow: no client secret, no redirect server), so the app can post in chat."""
+"""The streamer's Twitch login (device-code flow: no client secret, no redirect server), so the app can post in chat
+and get alerts (follows, subs, bits, …) for the streamer's channel."""
 
 import asyncio
 import json
@@ -14,7 +15,9 @@ import certifi
 from emote_spawner.services.library import _write_json
 
 OAUTH = "https://id.twitch.tv/oauth2"
-SCOPES = "chat:read chat:edit"
+# chat, plus what the alerts read through EventSub (services/eventsub.py)
+SCOPES = ("chat:read chat:edit moderator:read:followers channel:read:subscriptions bits:read channel:read:charity"
+          " user:read:chat")
 _SSL = ssl.create_default_context(cafile=certifi.where())
 
 

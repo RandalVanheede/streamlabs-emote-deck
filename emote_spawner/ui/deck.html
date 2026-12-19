@@ -396,7 +396,8 @@ select.field { cursor: pointer; }
       </div>
       <p id="chat-status" role="status"></p>
       <p>Connect your Twitch account so the app can post the list of commands in chat: when a viewer types
-        <b>!emotes</b>, when you click <b>Post list now</b>, or every few minutes.</p>
+        <b>!emotes</b>, when you click <b>Post list now</b>, or every few minutes. It also brings the Twitch alerts
+        (see Alerts). Connected before alerts existed? Click <b>Disconnect</b> and connect again to allow them.</p>
       <div class="row">
         <button type="button" class="ghost" id="twitch-connect">Connect Twitch</button>
         <button type="button" class="ghost" id="twitch-logout" hidden>Disconnect</button>
@@ -509,6 +510,31 @@ select.field { cursor: pointer; }
       <p>Offline shows your next three streams. Even and odd weeks follow ISO week numbers; this is <b id="iso-week"></b>.</p>
       <div id="schedule" style="display: flex; flex-direction: column; gap: 8px"></div>
       <div class="row"><button type="button" class="ghost" id="sched-add">Add a stream</button></div>
+    </section>
+    <section aria-labelledby="alerts-h">
+      <h3 id="alerts-h">Alerts</h3>
+      <p>Follows, subs, cheers, power-ups, raids, watch streaks and (charity) donations, with the mascot. Add this browser
+        source (1920×1080) on top of your scenes. Twitch alerts need <b>Connect Twitch</b> (Twitch chat), logged in as the channel
+        owner; Streamlabs tips come from the socket token (Stream screens).</p>
+      <div class="row">
+        <label for="alerts-url">Browser source</label>
+        <input id="alerts-url" class="field" readonly>
+        <button type="button" class="ghost" data-copy="alerts-url">Copy</button>
+      </div>
+      <p id="alerts-status" role="status"></p>
+      <div class="row">
+        <label for="set-alert-duration">On screen</label>
+        <input id="set-alert-duration" class="field" type="number" min="2" max="30" step="0.5" style="flex: 0 0 90px">
+        <p>seconds</p>
+      </div>
+      <div class="row">
+        <label for="set-big-bits">Big cheer from</label>
+        <input id="set-big-bits" class="field" type="number" min="2" max="1000000" step="1" style="flex: 0 0 110px">
+        <p>bits: a bigger alert with more stars, on screen 1.5× longer</p>
+        <button type="button" class="ghost" id="alert-test-big">Test big cheer</button>
+      </div>
+      <div id="alert-kinds" style="display: flex; flex-direction: column; gap: 8px"></div>
+      <p id="alert-sound-status" role="status"></p>
     </section>
     <section aria-labelledby="tuber-h">
       <h3 id="tuber-h">PNGtuber</h3>
@@ -635,6 +661,7 @@ select.field { cursor: pointer; }
 <input type="file" id="pick-puller" accept=".png,.gif,.jpg,.jpeg,.webp" hidden>
 <input type="file" id="pick-images" accept=".png,.gif,.jpg,.jpeg,.webp" multiple hidden>
 <input type="file" id="pick-sound" accept=".mp3,.wav,.ogg" hidden>
+<input type="file" id="pick-alert-sound" accept=".mp3,.wav,.ogg" hidden>
 
 <template id="sound-icon">
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
@@ -970,6 +997,7 @@ function renderSettings() {
   $("link-one").value = `${base}EMOTE?token=${settings.token}`;
   $("link-example").textContent = emotes[0] ? emotes[0].filename : "angry.png";
   renderScreens();
+  renderAlerts();
   renderTuber();
 }
 
@@ -1159,6 +1187,64 @@ function renderScreenNow(current) {
 $("set-transition").onchange = () => saveSetting({ transition_seconds: Number($("set-transition").value) });
 $("set-ending").onchange = () => saveSetting({ ending_minutes: Number($("set-ending").value) });
 $("set-frame").onchange = () => saveSetting({ frame_size: Number($("set-frame").value) });
+
+// Alerts
+const ALERT_NAMES = { follow: "Follows", sub: "Subs", bits: "Cheers", power_up: "Power-ups", raid: "Raids", streak: "Watch streaks", donation: "Donations" };
+let soundFor = null;  // the alert kind the file picker is choosing a sound for
+const saveAlerts = (changes) => saveSetting({ alerts: { ...settings.alerts, ...changes } });
+async function testAlert(kind, big = false) {
+  try {
+    const r = await api("POST", `/alerts/test/${kind}?big=${big}`);
+    if (!r.alert_pages) hint("Sent, but no alerts source is open. Add it in Streamlabs.", true);
+  } catch (err) { alert(err.message); }
+}
+function renderAlerts() {
+  const a = settings.alerts;
+  $("set-alert-duration").value = a.duration;
+  $("set-big-bits").value = a.big_bits;
+  $("alert-kinds").replaceChildren(...Object.entries(ALERT_NAMES).map(([kind, label]) => {
+    const row = document.createElement("div"), cfg = a[kind];
+    row.className = "row";
+    row.innerHTML = `<label class="check" style="flex: 0 0 150px"><input type="checkbox"> <span></span></label>
+      <button type="button" class="ghost" data-act="test">Test</button>
+      <button type="button" class="ghost" data-act="sound"></button>
+      <button type="button" class="ghost" data-act="remove">Remove sound</button>
+      <input class="field" type="number" min="0" max="100" step="5" style="flex: 0 0 80px"><p>% volume</p>`;
+    const [on, vol] = row.querySelectorAll("input");
+    row.querySelector("span").textContent = label;
+    on.checked = cfg.on;
+    on.setAttribute("aria-label", `Show ${label.toLowerCase()} alerts`);
+    on.onchange = () => saveAlerts({ [kind]: { ...cfg, on: on.checked } });
+    vol.value = cfg.volume;
+    vol.setAttribute("aria-label", `${label} sound volume`);
+    vol.onchange = () => saveAlerts({ [kind]: { ...cfg, volume: Number(vol.value) } });
+    row.querySelector("[data-act=test]").onclick = () => testAlert(kind);
+    const pick = row.querySelector("[data-act=sound]");
+    pick.textContent = cfg.sound ? "Replace sound…" : "Add sound…";
+    pick.onclick = () => { soundFor = kind; $("pick-alert-sound").click(); };
+    const remove = row.querySelector("[data-act=remove]");
+    remove.hidden = !cfg.sound;
+    remove.onclick = async () => {
+      try { settings = await api("DELETE", `/alerts/sound/${kind}`); } catch (err) { alert(err.message); }
+      renderAlerts();
+    };
+    return row;
+  }));
+}
+$("set-alert-duration").onchange = () => saveAlerts({ duration: Number($("set-alert-duration").value) });
+$("set-big-bits").onchange = () => saveAlerts({ big_bits: Number($("set-big-bits").value) });
+$("alert-test-big").onclick = () => testAlert("bits", true);
+$("pick-alert-sound").onchange = async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = "";
+  if (!file || !soundFor) return;
+  $("alert-sound-status").textContent = "Uploading…";
+  try {
+    settings = await api("POST", `/alerts/sound/${soundFor}?filename=${enc(file.name)}`, file);
+    $("alert-sound-status").textContent = `${ALERT_NAMES[soundFor]} sound saved.`;
+  } catch (err) { $("alert-sound-status").textContent = err.message; }
+  renderAlerts();
+};
 $("puller-upload").onclick = () => $("pick-puller").click();
 $("puller-reset").onclick = () => saveSetting({ puller: { ...settings.puller, image: "" } });
 $("pick-puller").onchange = async (ev) => {
@@ -1334,6 +1420,8 @@ async function pollOverlay() {
     $("screens-status").textContent = info.screens ? "Stream screens source connected." : "No stream screens source open.";
     $("socket-status").textContent = info.socket === "off" ? "Top bar names don't update (no socket token)." : `Socket API: ${info.socket}`;
     renderScreenNow(info.screen);
+    $("alerts-url").value = info.alerts_url;
+    $("alerts-status").textContent = `Twitch alerts: ${info.eventsub.replace(/\.$/, "")}. ` + (info.alert_pages ? "Alerts source connected." : "No alerts source open.");
     $("tuber-url").value = info.pngtuber_url;
     $("tuber-status").textContent = info.mic === "off" ? "Off: the microphone is not used." :
       `${info.mic} ${info.pngtubers ? "PNGtuber source connected." : "No PNGtuber source open."}` +

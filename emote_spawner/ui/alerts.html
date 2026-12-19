@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emote Deck alerts</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Browser Source page (1920x1080): one alert at a time, dropping in at the top centre with the mascot.
+   Plain CSS for the older Chromium in Streamlabs (no translate/scale properties, no color-mix, no container units). */
+:root { --blue: #002ec1; --night: #170736; --pink: #f80af8; --cyan: #01c9fd; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: #fff;
+  font-family: Fredoka, "Arial Rounded MT Bold", system-ui, sans-serif; }
+.stage { position: absolute; left: 0; right: 0; top: 2.4vw; display: flex; justify-content: center; pointer-events: none; }
+.card { position: relative; display: flex; align-items: center; gap: 1.6vw; min-width: 34vw; max-width: 70vw;
+  padding: 1.2vw 2.6vw 1.2vw 1.4vw; border: .35vw solid var(--cyan); border-radius: 2.6vw;
+  background: linear-gradient(180deg, var(--g-bot), var(--blue) 45%, var(--night));
+  box-shadow: 0 0 1.2vw var(--cyan), inset 0 .25vw 0 rgba(255,255,255,.25), 0 1.4vw 2.4vw rgba(0,0,30,.6); }
+.card.big { border-color: var(--pink); padding: 1.6vw 3.4vw 1.6vw 1.8vw;
+  box-shadow: 0 0 1.6vw var(--pink), 0 0 4vw var(--pink-a), inset 0 .25vw 0 rgba(255,255,255,.3), 0 1.4vw 2.4vw rgba(0,0,30,.6); }
+.mascot { flex: none; width: 10vw; height: 9.3vw; margin: -2.6vw 0 -1.4vw; overflow: visible; }
+.big .mascot { width: 13vw; height: 12.1vw; }
+.hop { animation: hop .9s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes hop { 0%, 100% { transform: translateY(0) scale(1, 1); } 40% { transform: translateY(-1.2vw) scale(.96, 1.04); }
+  70% { transform: translateY(0) scale(1.05, .95); } }
+.words { display: grid; gap: .3vw; min-width: 0; }
+.title { display: flex; align-items: center; gap: .8vw; font-weight: 600; font-size: 1.7vw; color: var(--cyan); }
+.title svg { width: 2.8vw; height: 2.8vw; overflow: visible; flex: none; }
+.name { font-weight: 700; font-size: 3.4vw; line-height: 1.25;  /* room for g, p and y: overflow is hidden */
+  margin: -.1em 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 0 .25vw #fff, 0 0 1vw var(--pink), 0 .5vw .8vw rgba(0,0,40,.55); }
+.detail { font-weight: 600; font-size: 1.8vw; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.big .title { font-size: 2.2vw; color: var(--pink); } .big .title svg { width: 3.6vw; height: 3.6vw; }
+.big .name { font-size: 4.6vw; } .big .detail { font-size: 2.4vw; }
+.star { position: absolute; left: 50%; top: 50%; width: var(--s); height: var(--s); margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+  z-index: -1; }  /* behind the card: they fly out from under it */
+.star svg { width: 100%; height: 100%; display: block; overflow: visible; }
+/* the mascot's face and accessories (same as on the stream screens) */
+.eye { transform-box: fill-box; transform-origin: center; animation: blink 4s infinite; }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+.wave { transform-box: view-box; transform-origin: 110px 76px; animation: wave .5s ease-in-out infinite alternate; }
+@keyframes wave { to { transform: rotate(-38deg); } }
+.rise { animation: rise 3s ease-out infinite; opacity: 0; }
+.rise.b { animation-delay: 1.5s; }
+@keyframes rise { 0% { opacity: 0; transform: translate(0,0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(8px,-28px); } }
+.z { font: 700 14px Fredoka, sans-serif; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+<div class="stage" id="stage"></div>
+<script src="/art.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+// The mascot's face and accessory per alert (see mascot() in art.js)
+const LOOKS = { follow: ["happy", "wave"], sub: ["happy", "wave"], bits: ["awake", "phones"], power_up: ["awake", "phones"],
+                raid: ["happy", "wave"], streak: ["awake", "mug"], donation: ["happy", "wave"] };
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function setColors(colors) {
+  C = colors;
+  const s = document.documentElement.style, { ground: G, night: N, accent: P, glow: Y } = C;
+  Object.entries({ "--blue": G, "--night": N, "--pink": P, "--cyan": Y, "--g-bot": mix(G, "#ffffff", .12),
+                   "--pink-a": P + "66", "--soft": mix(P, "#ffffff", .6) }).forEach(([k, v]) => s.setProperty(k, v));
+  $("defs").innerHTML = artDefs();
+}
+
+function card(a) {
+  const el = document.createElement("div"), [face, acc] = LOOKS[a.kind] || LOOKS.follow;
+  el.className = "card" + (a.big ? " big" : "");
+  el.innerHTML = `<svg class="mascot hop" viewBox="0 0 140 130" aria-hidden="true">${mascot(face, acc, false)}</svg>
+    <div class="words"><div class="title"><svg viewBox="0 0 100 100" aria-hidden="true">${icon(a.kind)}</svg><span></span></div>
+    <div class="name"></div><div class="detail"></div></div>`;
+  el.querySelector(".title span").textContent = a.title;  // names and details come from viewers: text only, never markup
+  el.querySelector(".name").textContent = a.name;
+  el.querySelector(".detail").textContent = a.detail;
+  el.querySelector(".detail").hidden = !a.detail;
+  return el;
+}
+
+function burst(el, count) {  // stars flying out from behind the card
+  const cols = [C.accent, C.glow, "#ffffff", "#ffd84a"];
+  for (let i = 0; i < count; i++) {
+    const star = document.createElement("div"), angle = Math.random() * Math.PI * 2, dist = 14 + Math.random() * 22;
+    star.className = "star";
+    star.style.setProperty("--s", 1 + Math.random() * 2.2 + "vw");
+    star.innerHTML = `<svg viewBox="0 0 100 100"><path d="${STAR_D}" fill="${cols[i % cols.length]}"/></svg>`;
+    el.prepend(star);
+    star.animate([
+      { transform: "translate(0, 0) scale(.2) rotate(0deg)", opacity: 1 },
+      { opacity: 1, offset: .6 },
+      { transform: `translate(${Math.cos(angle) * dist}vw, ${Math.sin(angle) * dist * .45}vw) scale(1) rotate(${180 + Math.random() * 180}deg)`, opacity: 0 },
+    ], { duration: 1400 + Math.random() * 900, delay: Math.random() * 500, easing: "cubic-bezier(.2,.7,.3,1)", fill: "both" });
+  }
+}
+
+const queue = [];
+let busy = false;
+async function next() {
+  if (busy || !queue.length) return;
+  busy = true;
+  const a = queue.shift(), el = card(a);
+  try {
+    $("stage").append(el);
+    if (a.sound) {
+      const audio = new Audio(a.sound);
+      audio.volume = a.volume / 100;
+      audio.play().catch(() => {});  // a missing or blocked sound must not stop the alert
+    }
+    if (!reduce) {
+      await el.animate([{ transform: "translateY(-160%) scale(.8)" }, { transform: "translateY(6%) scale(1.04)", offset: .7 },
+                        { transform: "translateY(0) scale(1)" }], { duration: a.big ? 900 : 650, easing: "ease-out" }).finished;
+      burst(el, a.big ? 40 : 10);
+    }
+    await new Promise((r) => setTimeout(r, a.duration * 1000 * (a.big ? 1.5 : 1)));
+    if (!reduce) await el.animate([{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(-160%)", opacity: 0 }],
+                                  { duration: 500, easing: "ease-in", fill: "forwards" }).finished;
+  } catch (err) {
+    console.warn("alert failed", err);  // never leave the queue stuck
+  }
+  el.remove();
+  busy = false;
+  setTimeout(next, 400);
+}
+
+setColors(C);
+const events = new EventSource("/alert-events");
+let bootId = null;
+events.addEventListener("hello", (e) => {
+  if (bootId && e.data !== bootId) location.reload();  // the app restarted (maybe updated): load the new page
+  bootId = e.data;
+});
+events.onmessage = (e) => {
+  const msg = JSON.parse(e.data);
+  if (msg.colors) setColors(msg.colors);
+  if (msg.alert && queue.length < 50) { queue.push(msg.alert); next(); }  // a raid of follows must not pile up for hours
+};
+</script>
+</body>
+</html>

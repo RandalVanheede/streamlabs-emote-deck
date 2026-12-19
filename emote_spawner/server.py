@@ -24,8 +24,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from emote_spawner import __version__
 from emote_spawner.services import updater
 from emote_spawner.services.chat import TWITCH_IRC, run_chat
+from emote_spawner.services.eventsub import EVENTSUB_URL, HELIX, EventSub
 from emote_spawner.services.library import (
-    ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, BAR_ITEMS, COLORS, POSITIONS, MAX_FILE_SIZE_MB, PNGTUBER_FRAMES, SCREENS,
+    ALERT_KINDS, ALLOWED_EXTENSIONS, ANIMATIONS, AUDIO_EXTENSIONS, BAR_ITEMS, COLORS, POSITIONS, MAX_FILE_SIZE_MB, PNGTUBER_FRAMES, SCREENS,
     Library, LibraryError,
 )
 from emote_spawner.services.pngtuber import Mic, input_devices
@@ -38,8 +39,13 @@ DECK_HTML = Path(__file__).parent / "ui" / "deck.html"
 REMOTE_HTML = Path(__file__).parent / "ui" / "remote.html"
 SCREENS_HTML = Path(__file__).parent / "ui" / "screens.html"
 PNGTUBER_HTML = Path(__file__).parent / "ui" / "pngtuber.html"
+ALERTS_HTML = Path(__file__).parent / "ui" / "alerts.html"
+ART_JS = Path(__file__).parent / "ui" / "art.js"  # the mascot and icons, shared by the screens and the alerts
 TALK_HOLD = 0.25  # seconds the avatar keeps talking after the level drops, so it doesn't flicker between words
 SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "frame_size", "schedule", "bar_items", "recent", "puller")
+TEST_ALERTS = {"follow": ("New follower", ""), "sub": ("Resub", "6 months, tier 1"), "bits": ("Cheer", "100 bits"),
+               "power_up": ("Power-up", "Gigantify Kappa, 50 bits"), "raid": ("Raid", "42 viewers"),
+               "streak": ("Watch streak", "5 streams in a row"), "donation": ("Charity donation", "5.00 EUR for Save the Bees")}
 SOCKET_URL = "wss://sockets.streamlabs.com/socket.io/"  # Streamlabs Socket API (latest cheer, sub, follow, donation)
 APP_ICON = Path(__file__).parent / "ui" / "icon.png"  # inside the package so --collect-data bundles it
 MANIFEST = {
@@ -285,6 +291,9 @@ class HTTPServerManager:
         self._screen_since = time.time()  # the Ending soon timer counts from here
         self.socket = StreamlabsSocket()
         self._socket_task: asyncio.Task | None = None
+        self.eventsub = EventSub()
+        self._eventsub_task: asyncio.Task | None = None
+        self._alert_clients: set[asyncio.Queue] = set()
         self.mic = Mic()
         self._mic_task: asyncio.Task | None = None
         self._mic_lock = asyncio.Lock()  # two quick on/off toggles must not open two streams
@@ -323,6 +332,7 @@ class HTTPServerManager:
             self._restart_chat()
             self._restart_streamlabs()
             self._restart_socket()
+            self._restart_eventsub()
             await self._restart_remote()
             await self._restart_mic()
             auto_list = asyncio.create_task(self._auto_post_list())
@@ -333,7 +343,7 @@ class HTTPServerManager:
             auto_list.cancel()
             if update_check:
                 update_check.cancel()
-            for task in (self._chat_task, self._login_task, self._streamlabs_task, self._socket_task):
+            for task in (self._chat_task, self._login_task, self._streamlabs_task, self._socket_task, self._eventsub_task):
                 if task:
                     task.cancel()
             await self._stop_remote()
@@ -438,6 +448,27 @@ class HTTPServerManager:
         async def pngtuber_events(request: Request):
             return event_stream(request, self._tuber_clients, self.tuber_state())
 
+        # Alerts (follows, subs, bits, …): their own Browser Source
+        @app.get("/alerts", include_in_schema=False)
+        async def alerts_page():
+            return FileResponse(ALERTS_HTML, headers={"Cache-Control": "no-cache"})
+
+        @app.get("/art.js", include_in_schema=False)
+        async def art():
+            return FileResponse(ART_JS, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+        @app.get("/alerts/sound/{kind}/{name}", include_in_schema=False)
+        async def alert_sound(kind: str, name: str):
+            """An uploaded alert sound; only the current one per kind."""
+            path = self.library.library_dir / "alerts" / kind / name
+            if kind not in ALERT_KINDS or name != self.library.app_settings()["alerts"][kind]["sound"] or not path.is_file():
+                raise HTTPException(status_code=404)
+            return FileResponse(path)
+
+        @app.get("/alert-events")
+        async def alert_events(request: Request):
+            return event_stream(request, self._alert_clients, {"colors": self.library.app_settings()["colors"]})
+
         @app.get("/", include_in_schema=False)
         async def deck():
             return FileResponse(DECK_HTML)
@@ -475,6 +506,7 @@ class HTTPServerManager:
         async def info():
             return {"overlay_url": f"{self.base_url}/overlay", "overlays": len(self._clients), "animations": ANIMATIONS, "colors": COLORS, "positions": POSITIONS,
                     "screens_url": f"{self.base_url}/screens", "screens": len(self._screen_clients), "screen": self.screen,
+                    "alerts_url": f"{self.base_url}/alerts", "alert_pages": len(self._alert_clients), "eventsub": self.eventsub.status,
                     "pngtuber_url": f"{self.base_url}/pngtuber", "pngtubers": len(self._tuber_clients), "mic": self.mic.status, "socket": self.socket.status + (f". Last event: {self.socket.last_event}" if self.socket.last_event else ""),
                     "chat": self.chat_status, "streamlabs": self.streamlabs.status, "twitch": {"login": self.twitch.login, "status": self.twitch.status},
                     "hotkeys": self.hotkey_status, "remote": self.remote_status,
@@ -504,6 +536,8 @@ class HTTPServerManager:
                 self._on_scene_change()  # the current Streamlabs scene may show another screen now
             if any(result[k] != old[k] for k in SCREEN_SETTINGS):
                 self._push_screens()
+            if result["colors"] != old["colors"]:
+                self._push_alerts({"colors": result["colors"]})
             new, was = result["pngtuber"], old["pngtuber"]
             self._threshold = new["threshold"]  # takes effect on the next tick
             if (new["enabled"], new["mic"]) != (was["enabled"], was["mic"]):
@@ -523,6 +557,34 @@ class HTTPServerManager:
                 except ValueError as e:
                     raise HTTPException(status_code=400, detail=str(e))
             return await update_settings({"pngtuber": {**self.library.app_settings()["pngtuber"], frame: name}})
+
+        @api.post("/alerts/sound/{kind}")
+        async def upload_alert_sound(request: Request, kind: str, filename: str):
+            if kind not in ALERT_KINDS:
+                raise HTTPException(status_code=404, detail="Unknown alert")
+            with tempfile.TemporaryDirectory() as tmp:
+                name = self.library.store_alert_sound(kind, await upload(request, filename, tmp))
+            alerts = self.library.app_settings()["alerts"]
+            return await update_settings({"alerts": {**alerts, kind: {**alerts[kind], "sound": name}}})
+
+        @api.delete("/alerts/sound/{kind}")
+        async def remove_alert_sound(kind: str):
+            if kind not in ALERT_KINDS:
+                raise HTTPException(status_code=404, detail="Unknown alert")
+            alerts = self.library.app_settings()["alerts"]
+            result = await update_settings({"alerts": {**alerts, kind: {**alerts[kind], "sound": ""}}})
+            for old in (self.library.library_dir / "alerts" / kind).glob("*"):
+                old.unlink(missing_ok=True)
+            return result
+
+        @api.post("/alerts/test/{kind}")
+        async def test_alert(kind: str, big: bool = False):
+            """Show an example alert (even when that alert is turned off), without touching the top bar."""
+            if kind not in ALERT_KINDS:
+                raise HTTPException(status_code=404, detail="Unknown alert")
+            title, detail = TEST_ALERTS[kind]
+            self._show_alert({"kind": kind, "title": title, "name": "TestViewer", "detail": "10000 bits" if big else detail, "big": big}, force=True)
+            return {"alert_pages": len(self._alert_clients)}
 
         @api.get("/pngtuber/mics")
         async def mics():
@@ -573,6 +635,7 @@ class HTTPServerManager:
             self.twitch.logout()
             self.twitch.status = ""
             self._restart_chat()
+            self._restart_eventsub()
             return {"ok": True}
 
         @api.post("/update")
@@ -815,12 +878,47 @@ class HTTPServerManager:
             url = getattr(self.config, "streamlabs_socket_url", SOCKET_URL)
             self._socket_task = asyncio.create_task(self.socket.run(url, token, self._on_supporter))
 
+    def _restart_eventsub(self):
+        """(Re)connect to Twitch EventSub with the Twitch login. Runs on the server loop."""
+        if self._eventsub_task:
+            self._eventsub_task.cancel()
+            self._eventsub_task = None
+        self.eventsub = EventSub()
+        self._eventsub_task = asyncio.create_task(self.eventsub.run(
+            self.twitch.credentials, self.twitch.client_id, self._on_alert, lambda: self.library.app_settings()["alerts"]["big_bits"],
+            getattr(self.config, "eventsub_url", EVENTSUB_URL), getattr(self.config, "helix", HELIX)))
+
     def _on_supporter(self, item: str, info: dict):
-        """A cheer, sub, follow or donation came in: remember it (survives restarts) and update the top bar."""
-        recent = self.library.app_settings()["recent"]
-        recent[item] = info
-        self.library.update_app_settings({"recent": recent})
-        self._push_screens()
+        """Streamlabs Socket API: a cheer, sub, follow or donation. What EventSub is subscribed to comes from there
+        (with power-ups, raids, …), so it is skipped here: no double alerts. Tips always come from here."""
+        if {"follow": "channel.follow", "sub": "channel.subscribe", "cheer": "channel.bits.use"}.get(item) in self.eventsub.active:
+            return
+        bits = info["detail"].split(" ")[0]
+        big = item == "cheer" and bits.isdigit() and int(bits) >= self.library.app_settings()["alerts"]["big_bits"]
+        self._on_alert({"kind": "bits" if item == "cheer" else item, "big": big, **info,
+                        "title": {"cheer": "Cheer", "sub": "New subscriber", "follow": "New follower", "donation": "Donation"}[item]})
+
+    def _on_alert(self, alert: dict):
+        """An event for the alerts: remember it for the top bar (survives restarts), then show it."""
+        self._show_alert(alert)  # first: a settings.json that can't be written must not swallow the alert
+        item = {"follow": "follow", "sub": "sub", "bits": "cheer", "donation": "donation"}.get(alert["kind"])
+        if item:
+            recent = self.library.app_settings()["recent"]
+            recent[item] = {"name": alert["name"], "detail": alert["detail"]}
+            self.library.update_app_settings({"recent": recent})
+            self._push_screens()
+
+    def _show_alert(self, alert: dict, force: bool = False):
+        cfg = self.library.app_settings()["alerts"]
+        kind = cfg[alert["kind"]]
+        if kind["on"] or force:
+            sound = kind["sound"] and f"/alerts/sound/{alert['kind']}/{kind['sound']}"
+            self._push_alerts({"alert": {**alert, "sound": sound, "volume": kind["volume"], "duration": cfg["duration"]}})
+
+    def _push_alerts(self, message: dict):
+        """Send to every open alerts page. Must run on the server loop."""
+        for queue in self._alert_clients:
+            queue.put_nowait(message)
 
     def _on_scene_change(self):
         """Streamlabs switched scenes (or the scene map changed): show the screen mapped to that scene.
@@ -932,6 +1030,7 @@ class HTTPServerManager:
             return
         self.twitch.status = ""
         self._restart_chat()  # reconnect logged in, so the app can post
+        self._restart_eventsub()
 
     def emote_list(self) -> list[str]:
         """Chat messages listing every command, split at Twitch's 500-character limit."""
