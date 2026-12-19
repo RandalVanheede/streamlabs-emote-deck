@@ -64,6 +64,12 @@ python -m emote_spawner
    The top bar's cheer, sub, follow and donation names come from the Streamlabs **Socket API**: on streamlabs.com open
    **Settings → API Settings → API Tokens**, copy **Your Socket API Token** and paste it in the same section. The app
    keeps the latest of each in `settings.json`, so they survive a restart.
+   **Vertical output** (Streamlabs Dual Output, for TikTok or Shorts): a source shared by both outputs is one page at one
+   size, so add a second **Browser Source** at **1080×1920** with the same URL and show it only in the vertical output.
+   A source taller than wide switches to the portrait layout by itself: the sign stacks, the top bar wraps to two rows
+   and the Border's game window is full width under it, in the shape picked at **Vertical Border window** (16:9, 4:3,
+   1:1 or 4:5; crop the game capture to match), with the PNGtuber below. The alerts and emote overlay pages work the
+   same way: add a 1080×1920 copy for the vertical output.
 10. Alerts: follows, subs (new, resubs, gifts), cheers (a bigger alert from **Big cheer from** bits on), power-ups,
    raids, watch streaks and (charity) donations, shown one at a time at the top with the mascot, in the stream screen
    colours. Add a **Browser Source** (1920×1080) with `http://127.0.0.1:8765/alerts` on top of your scenes. Twitch alerts

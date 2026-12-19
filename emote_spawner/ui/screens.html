@@ -6,7 +6,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
 /* Browser Source page (1920x1080): Starting soon, BRB, Ending soon, Offline and a top bar over gameplay.
-   Sizes are in vw because the page is the whole 16:9 source. Plain CSS only (no container queries or color-mix):
+   Sizes are in vw because the page is the whole 16:9 source. A tall source (1080x1920, for Streamlabs' vertical output)
+   gets the portrait layout at the end of this sheet. Plain CSS only (no container queries or color-mix):
    OBS/Streamlabs browser sources run an older Chromium. Colours come from the app as --vars (see setColors). */
 :root { --blue: #002ec1; --night: #170736; --pink: #f80af8; --cyan: #01c9fd; }
 * { box-sizing: border-box; }
@@ -65,6 +66,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 
 /* Top bar over gameplay */
 .topbar { position: relative; z-index: 2; margin: 1.4vw 1.6vw 0; display: grid; align-items: center; gap: 1.4vw;
+  grid-template-columns: auto repeat(var(--n, 1), minmax(0, 1fr));  /* --n, --h (half) and --r (rows) come from renderBar */
   padding: .9vw 1.8vw .9vw 1vw; border: .3vw solid var(--cyan); border-radius: 2.2vw;
   background: linear-gradient(180deg, var(--g-bot), var(--blue) 45%, var(--night));
   box-shadow: 0 0 1vw var(--cyan), inset 0 .25vw 0 rgba(255,255,255,.25), 0 1.2vw 2vw rgba(0,0,30,.6); }
@@ -79,15 +81,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 @keyframes flash { 50% { background: var(--pink-a); } }
 
 /* Border: the top bar and the artwork around a smaller game window (the transparent hole); the free column on the left
-   is for the PNGtuber source. --gw (the game width) comes from the settings. The hole is square: the rounded .window
-   border covers its corners (border >= 0.3 x radius). */
-.frame { place-items: start stretch; padding: 0; background: transparent; --gw: 70vw; --gh: calc(var(--gw) * 9 / 16); --m: 1.6vw; }
+   is for the PNGtuber source. --size (the game width) and --ar (the vertical window's height:width) come from the
+   settings. The hole is --gw x --gh at (--hx, --hy). It is square: the rounded .window border covers its corners
+   (border >= 0.3 x radius). */
+.frame { place-items: start stretch; padding: 0; background: transparent; --m: 1.6vw;
+  --gw: var(--size, 70vw); --gh: calc(var(--gw) * 9 / 16); --hx: calc(100vw - var(--m) - var(--gw)); --hy: calc(100vh - var(--m) - var(--gh)); }
 .fbg { position: absolute; inset: 0; background: linear-gradient(180deg, var(--g-top) 0%, var(--blue) 55%, var(--g-bot) 100%);
   clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
-    calc(100% - var(--m) - var(--gw)) calc(100% - var(--m) - var(--gh)), calc(100% - var(--m)) calc(100% - var(--m) - var(--gh)),
-    calc(100% - var(--m)) calc(100% - var(--m)), calc(100% - var(--m) - var(--gw)) calc(100% - var(--m)),
-    calc(100% - var(--m) - var(--gw)) calc(100% - var(--m) - var(--gh))); }  /* back to the hole's first corner: no seam */
-.window { position: absolute; z-index: 2; right: calc(var(--m) - .45vw); bottom: calc(var(--m) - .45vw);
+    var(--hx) var(--hy), calc(var(--hx) + var(--gw)) var(--hy), calc(var(--hx) + var(--gw)) calc(var(--hy) + var(--gh)),
+    var(--hx) calc(var(--hy) + var(--gh)), var(--hx) var(--hy)); }  /* back to the hole's first corner: no seam */
+.window { position: absolute; z-index: 2; left: calc(var(--hx) - .45vw); top: calc(var(--hy) - .45vw);
   width: calc(var(--gw) + .9vw); height: calc(var(--gh) + .9vw); border: .45vw solid var(--cyan); border-radius: 1.4vw;
   box-shadow: 0 0 1.2vw var(--cyan), inset 0 0 1vw var(--cyan-a); }
 
@@ -102,6 +105,36 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .kick.b { animation-delay: -.14s; }
 @keyframes kick { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } .rise { opacity: 1; } }
+
+/* Portrait (a source 3:4 or taller, for the vertical output; a square one keeps the normal layout): vw is now ~10.8px instead of 19.2px, so things are bigger in vw;
+   the sign stacks (mascot on top), the top bar wraps to two rows and the Border's window is full width under it. */
+@media (max-aspect-ratio: 3/4) {
+  .scene { padding-bottom: 12vw; }
+  .sign { grid-template-columns: auto; justify-items: center; gap: 4vw; max-width: 92vw; padding: 6vw 7vw 8vw;
+    border-width: .8vw; border-radius: 7vw; box-shadow: 0 0 2vw var(--cyan), inset 0 0 2.4vw var(--cyan-a), 0 4vw 6vw -1vw rgba(0,0,40,.6); }
+  .off .sign { box-shadow: 0 0 2vw var(--pink), inset 0 0 2.4vw var(--pink-a), 0 4vw 6vw -1vw rgba(0,0,0,.6); }
+  .sign::before { inset: 1.6vw; border-radius: 5.4vw; }
+  .sign::after { inset: -2.3vw; border-width: .3vw; border-radius: 9vw; }
+  .wire { bottom: calc(100% + 2.3vw); width: .45vw; height: 80vw; }
+  .mascot { order: -1; width: 42vw; height: 39vw; margin-top: -14vw; }
+  .words { justify-items: center; text-align: center; gap: 2.8vw; }
+  .hl { font-size: 13vw; }
+  .sub { font-size: 4vw; }
+  .bar { width: 52vw; height: 3.8vw; border-width: .55vw; padding: .55vw; }
+  .sched { justify-content: center; gap: 2vw; }
+  .sched span { font-size: 3.4vw; border-width: .45vw; padding: 1.6vw 2.8vw; }
+  .topbar { margin: 3vw 3vw 0; gap: 2vw 2.4vw; padding: 1.6vw 3vw 1.6vw 2vw; border-width: .5vw; border-radius: 4vw;
+    grid-template-columns: auto repeat(var(--h, 1), minmax(0, 1fr)); }
+  .topbar .mini { grid-row: span var(--r, 1); width: 13vw; height: 12vw; margin: -2vw 0 -1vw; }
+  .lab { gap: 1.8vw; padding: .6vw 0 .6vw 2.4vw; border-left-width: .3vw; border-radius: 1.8vw; }
+  .lab svg { width: 6vw; height: 6vw; }
+  .lab small { font-size: 2.2vw; } .lab b { font-size: 3.4vw; } .lab em { font-size: 2.4vw; }
+  .frame { --m: 3vw; --gw: calc(100vw - 2 * var(--m)); --gh: calc(var(--gw) * var(--ar, .5625)); --hx: var(--m); --hy: 30vw; }
+  .window { border-width: .8vw; border-radius: 2.4vw; left: calc(var(--hx) - .8vw); top: calc(var(--hy) - .8vw);
+    width: calc(var(--gw) + 1.6vw); height: calc(var(--gh) + 1.6vw); box-shadow: 0 0 2vw var(--cyan), inset 0 0 1.8vw var(--cyan-a); }
+  .rail { height: 6vw; border-radius: 3vw; border-top-width: .5vw; }
+  .pm { top: calc(100% - 4vw); width: 36vw; height: 38.5vw; margin-left: -18vw; }
+}
 </style>
 </head>
 <body>
@@ -274,7 +307,8 @@ function renderBar(items, recent) {
   barKey = key;
   for (const bar of document.querySelectorAll(".topbar")) {  // the plain top bar and the one in the Border
     bar.querySelectorAll(".lab").forEach((el) => el.remove());
-    bar.style.gridTemplateColumns = `auto repeat(${items.length}, minmax(0, 1fr))`;
+    const half = Math.ceil(items.length / 2);  // portrait: two rows
+    Object.entries({ "--n": items.length || 1, "--h": half || 1, "--r": items.length > 1 ? 2 : 1 }).forEach(([k, v]) => bar.style.setProperty(k, v));
     for (const item of items) {
       const r = recent[item], lab = document.createElement("div");
       lab.className = "lab";
@@ -337,10 +371,11 @@ function finish(id, anims) {
 function transition(id) {
   const prev = sceneFor(cur), next = sceneFor(id);
   const H = (innerHeight / innerWidth * 100) || 56.25;  // screen height in vw (16:9 if the source has no size yet)
+  const k = H >= 400 / 3 ? 1.7 : 1;  // portrait layout (3:4 or taller, as the CSS): bigger rail and mascot, bigger moves
   // [offset, rail y in vw, easing]: drop in, tug, slip back, tug again, drag down, fall off.
   // Keyframes sit exactly at y = 0 and y = H so the clamped clips never drift from the rail within a segment.
-  const KEYS = [[0, -26, "ease-in"], [.12, 0, "ease-out"], [.2, 9, "ease-in-out"], [.3, 4, "ease-in-out"], [.44, 21, "ease-in-out"],
-                [.56, 17, "ease-in"], [.86, H, "ease-out"], [1, H + 28, "linear"]];
+  const KEYS = [[0, -26 * k, "ease-in"], [.12, 0, "ease-out"], [.2, 9 * k, "ease-in-out"], [.3, 4 * k, "ease-in-out"], [.44, 21 * k, "ease-in-out"],
+                [.56, 17 * k, "ease-in"], [.86, H, "ease-out"], [1, H + 28 * k, "linear"]];
   const clamp = (v) => Math.min(H, Math.max(0, v));
   const opts = { duration: seconds * 1000, fill: "forwards" };
   const anims = [pull.animate(KEYS.map(([offset, y, easing]) => ({ offset, easing, transform: `translateY(${y - H}vw)` })), opts)];
@@ -380,7 +415,9 @@ function apply(state) {
   endTotal = state.ending_total;
   tick();
   setPuller(state.puller);
-  document.querySelector(".frame").style.setProperty("--gw", state.frame_size + "vw");
+  const frame = document.querySelector(".frame"), [w, h] = state.frame_shape.split(":");
+  frame.style.setProperty("--size", state.frame_size + "vw");
+  frame.style.setProperty("--ar", h / w);
   renderSchedule(state.upcoming);
   renderBar(state.bar, state.recent);
   go(state.screen === "none" ? null : state.screen);

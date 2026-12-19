@@ -459,6 +459,13 @@ select.field { cursor: pointer; }
         <p>% of the screen width; put the game capture and the PNGtuber source in the free spaces</p>
       </div>
       <div class="row">
+        <label for="set-frame-shape">Vertical Border window</label>
+        <select id="set-frame-shape" class="field" style="flex: 0 0 120px">
+          <option value="16:9">16:9 (whole game)</option><option value="4:3">4:3</option><option value="1:1">1:1 (square)</option><option value="4:5">4:5 (tall)</option>
+        </select>
+        <p>full width, under the top bar; crop the game capture to this shape in Streamlabs</p>
+      </div>
+      <div class="row">
         <label>Transition character</label>
         <img id="puller-preview" alt="Your transition image" hidden
              style="height: 56px; border-radius: 6px; background: repeating-conic-gradient(#888 0 25%, #ccc 0 50%) 0 0 / 14px 14px">
@@ -1121,6 +1128,7 @@ function renderScreens() {
   $("set-transition").value = settings.transition_seconds;
   $("set-ending").value = settings.ending_minutes;
   $("set-frame").value = settings.frame_size;
+  $("set-frame-shape").value = settings.frame_shape;
   const p = settings.puller;
   $("puller-preview").hidden = !p.image;
   if (p.image) $("puller-preview").src = "/screens/character/" + enc(p.image);
@@ -1187,6 +1195,7 @@ function renderScreenNow(current) {
 $("set-transition").onchange = () => saveSetting({ transition_seconds: Number($("set-transition").value) });
 $("set-ending").onchange = () => saveSetting({ ending_minutes: Number($("set-ending").value) });
 $("set-frame").onchange = () => saveSetting({ frame_size: Number($("set-frame").value) });
+$("set-frame-shape").onchange = () => saveSetting({ frame_shape: $("set-frame-shape").value });
 
 // Alerts
 const ALERT_NAMES = { follow: "Follows", sub: "Subs", bits: "Cheers", power_up: "Power-ups", raid: "Raids", streak: "Watch streaks", donation: "Donations" };

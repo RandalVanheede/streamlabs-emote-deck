@@ -44,6 +44,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 @keyframes rise { 0% { opacity: 0; transform: translate(0,0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(8px,-28px); } }
 .z { font: 700 14px Fredoka, sans-serif; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+/* Portrait (a source 3:4 or taller, e.g. 1080x1920 for the vertical output): vw is ~10.8px there, so everything is bigger in vw */
+@media (max-aspect-ratio: 3/4) {
+  .stage { top: 5vw; }
+  .card { gap: 2.6vw; min-width: 80vw; max-width: 94vw; padding: 2vw 4vw 2vw 2.4vw; border-width: .6vw; border-radius: 4.4vw;
+    box-shadow: 0 0 2vw var(--cyan), inset 0 .4vw 0 rgba(255,255,255,.25), 0 2.4vw 4vw rgba(0,0,30,.6); }
+  .card.big { padding: 2.6vw 5vw 2.6vw 3vw; box-shadow: 0 0 2.6vw var(--pink), 0 0 6.6vw var(--pink-a), inset 0 .4vw 0 rgba(255,255,255,.3), 0 2.4vw 4vw rgba(0,0,30,.6); }
+  .mascot { width: 17vw; height: 15.8vw; margin: -4.4vw 0 -2.4vw; }
+  .big .mascot { width: 22vw; height: 20.4vw; }
+  .words { gap: .5vw; }
+  .title { gap: 1.4vw; font-size: 3vw; } .title svg { width: 4.8vw; height: 4.8vw; }
+  .name { font-size: 6vw; } .detail { font-size: 3.2vw; }
+  .big .title { font-size: 3.8vw; } .big .title svg { width: 6vw; height: 6vw; }
+  .big .name { font-size: 8vw; } .big .detail { font-size: 4.2vw; }
+}
 </style>
 </head>
 <body>
@@ -56,6 +70,7 @@ const $ = (id) => document.getElementById(id);
 const LOOKS = { follow: ["happy", "wave"], sub: ["happy", "wave"], bits: ["awake", "phones"], power_up: ["awake", "phones"],
                 raid: ["happy", "wave"], streak: ["awake", "mug"], donation: ["happy", "wave"] };
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const tall = () => innerHeight * 3 >= innerWidth * 4;  // portrait layout (3:4 or taller, as the CSS): stars fly further, bigger in vw
 
 function setColors(colors) {
   C = colors;
@@ -81,15 +96,15 @@ function card(a) {
 function burst(el, count) {  // stars flying out from behind the card
   const cols = [C.accent, C.glow, "#ffffff", "#ffd84a"];
   for (let i = 0; i < count; i++) {
-    const star = document.createElement("div"), angle = Math.random() * Math.PI * 2, dist = 14 + Math.random() * 22;
+    const star = document.createElement("div"), angle = Math.random() * Math.PI * 2, k = tall() ? 1.7 : 1, dist = (14 + Math.random() * 22) * k;
     star.className = "star";
-    star.style.setProperty("--s", 1 + Math.random() * 2.2 + "vw");
+    star.style.setProperty("--s", (1 + Math.random() * 2.2) * k + "vw");
     star.innerHTML = `<svg viewBox="0 0 100 100"><path d="${STAR_D}" fill="${cols[i % cols.length]}"/></svg>`;
     el.prepend(star);
     star.animate([
       { transform: "translate(0, 0) scale(.2) rotate(0deg)", opacity: 1 },
       { opacity: 1, offset: .6 },
-      { transform: `translate(${Math.cos(angle) * dist}vw, ${Math.sin(angle) * dist * .45}vw) scale(1) rotate(${180 + Math.random() * 180}deg)`, opacity: 0 },
+      { transform: `translate(${Math.cos(angle) * dist}vw, ${Math.sin(angle) * dist * (k > 1 ? .7 : .45)}vw) scale(1) rotate(${180 + Math.random() * 180}deg)`, opacity: 0 },
     ], { duration: 1400 + Math.random() * 900, delay: Math.random() * 500, easing: "cubic-bezier(.2,.7,.3,1)", fill: "both" });
   }
 }
