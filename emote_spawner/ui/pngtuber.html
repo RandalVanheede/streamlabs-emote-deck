@@ -8,19 +8,21 @@
   /* the avatar fills the source's height, standing on its bottom edge */
   #hop, #move, #sparkles { position: absolute; inset: 0; }
   #move { transform-origin: 50% 100%; }  /* tilts and squashes from the feet */
-  .sparkle { position: absolute; width: 5%; aspect-ratio: 1; translate: -50% -50%;
+  .sparkle { position: absolute; width: 5%; aspect-ratio: 1;
              clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
              animation: twinkle 0.8s ease-in-out forwards; }
-  @keyframes twinkle { from { transform: scale(0) rotate(0); opacity: 1; } 45% { transform: scale(1) rotate(45deg); opacity: 1; }
-                       to { transform: scale(0) rotate(90deg); opacity: 0; } }
+  /* translate inside every keyframe: the browser source (Chromium ~103) has no separate translate property */
+  @keyframes twinkle { from { transform: translate(-50%, -50%) scale(0) rotate(0); opacity: 1; }
+                       45% { transform: translate(-50%, -50%) scale(1) rotate(45deg); opacity: 1; }
+                       to { transform: translate(-50%, -50%) scale(0) rotate(90deg); opacity: 0; } }
   /* the ring stays put behind the avatar while it moves; sized in vh because the avatar fills the source's height */
   #ring { position: absolute; left: 50%; top: calc(var(--y) * 1vh); width: calc(var(--size) * 1vh); aspect-ratio: 1;
-          translate: -50% -50%; border-radius: 50%; box-sizing: border-box; display: none; }
+          transform: translate(-50%, -50%); border-radius: 50%; box-sizing: border-box; display: none; }
   .ring-thin #ring { display: block; border: 0.9vh solid var(--c); }
-  .ring-neon #ring { display: block; border: 1.5vh solid color-mix(in srgb, var(--c), white 35%);
+  .ring-neon #ring { display: block; border: 1.5vh solid var(--c35);
                      box-shadow: 0 0 3.5vh 1vh var(--c), inset 0 0 3.5vh 0.6vh var(--c); }
   .ring-double #ring { display: block; border: 0.6vh solid #fff; outline: 0.5vh solid var(--c); outline-offset: 1.2vh; }
-  .ring-disc #ring { display: block; background: radial-gradient(circle, color-mix(in srgb, var(--c), white 50%) 0, var(--c) 55%, transparent 71%); }
+  .ring-disc #ring { display: block; background: radial-gradient(circle, var(--c50) 0, var(--c) 55%, transparent 71%); }
   img { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
   /* frames fade over idle, which stays fully visible underneath: two half-faded frames would let the background through */
   img { opacity: 0; transition: opacity 0.1s; }
@@ -41,6 +43,10 @@ const imgs = Object.fromEntries([...document.querySelectorAll("img")].map((i) =>
 let frames = {}, talking = false, blinking = false, sparkles = false, voice = 0;
 let motion = "bounce", intensity = 1, speed = 1;
 
+function whiter(hex, t) {  // #rrggbb mixed with white: t = 0 keeps it, 1 is white
+  return "#" + [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(v + (255 - v) * t).toString(16).padStart(2, "0"); }).join("");
+}
+
 function show() {
   // missing frames fall back: no blink image keeps the eyes open, no talk image keeps the idle one
   const want = (talking ? "talk" : "idle") + (blinking ? "_blink" : "");
@@ -59,6 +65,8 @@ function apply(msg) {
     intensity = msg.intensity / 100;
     document.body.className = "ring-" + msg.ring;
     for (const [v, k] of [["--c", "ring_color"], ["--size", "ring_size"], ["--y", "ring_y"]]) document.body.style.setProperty(v, msg[k]);
+    // lighter shades mixed here: the browser source (Chromium ~103) has no color-mix()
+    for (const t of [35, 50]) document.body.style.setProperty("--c" + t, whiter(msg.ring_color, t / 100));
   }
   if ("talking" in msg) talking = msg.talking;
   if ("voice" in msg) voice = msg.voice;
