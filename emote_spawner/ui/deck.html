@@ -460,18 +460,13 @@ select.field { cursor: pointer; }
       </div>
       <div class="row">
         <label for="set-frame-ratio">Border window shape</label>
-        <select id="set-frame-ratio" class="field" style="flex: 0 0 120px">
-          <option value="4:3">4:3 (old games)</option><option value="16:10">16:10</option><option value="16:9">16:9 (most games)</option>
-          <option value="18:9">18:9</option><option value="21:9">21:9 (ultrawide)</option><option value="32:9">32:9 (super ultrawide)</option>
-        </select>
+        <select id="set-frame-ratio" class="field" style="flex: 0 0 190px"></select>
         <p>match the game's resolution; a tall shape gets narrower to fit under the top bar. Each Border scene above can pick its own</p>
       </div>
       <div class="row">
         <label for="set-frame-shape">Vertical Border window</label>
-        <select id="set-frame-shape" class="field" style="flex: 0 0 120px">
-          <option value="16:9">16:9 (whole game)</option><option value="4:3">4:3</option><option value="1:1">1:1 (square)</option><option value="4:5">4:5 (tall)</option>
-        </select>
-        <p>full width, under the top bar; crop the game capture to this shape in Streamlabs</p>
+        <select id="set-frame-shape" class="field" style="flex: 0 0 190px"></select>
+        <p>full width, under the top bar (a tall shape gets narrower); crop the game capture to this shape in Streamlabs. Each Border scene above can pick its own</p>
       </div>
       <div class="row">
         <label>Transition character</label>
@@ -1107,7 +1102,11 @@ setInterval(async () => {  // live level meter, only while the PNGtuber page of 
 
 // Stream screens
 const SCREENS = { "": "Nothing", starting: "Starting soon", brb: "Be right back", ending: "Ending soon", offline: "Offline", bar: "Top bar", frame: "Border" };
-const FRAME_RATIOS = ["4:3", "16:10", "16:9", "18:9", "21:9", "32:9"];  // as FRAME_RATIOS in library.py
+const FRAME_RATIOS = ["4:5", "3:4", "1:1", "5:4", "4:3", "3:2", "16:10", "16:9", "18:9", "19:9", "19.5:9", "20:9", "21:9", "32:9"];  // as in library.py
+const RATIO_HINTS = { "4:5": "tall", "1:1": "square", "4:3": "old games", "16:9": "most games", "19.5:9": "many phones", "21:9": "ultrawide", "32:9": "super ultrawide" };
+const ratioOptions = () => FRAME_RATIOS.map((r) => new Option(RATIO_HINTS[r] ? `${r} (${RATIO_HINTS[r]})` : r, r));
+$("set-frame-ratio").append(...ratioOptions());
+$("set-frame-shape").append(...ratioOptions());
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const DEFAULT_COLORS = { ground: "#002ec1", night: "#170736", accent: "#f80af8", glow: "#01c9fd" };
 let sceneList = [];
@@ -1129,23 +1128,26 @@ function renderScreens() {
     select.onchange = () => {
       const next = { ...settings.scene_map }, ratios = { ...settings.scene_ratio };
       if (select.value) next[sc.id] = select.value; else delete next[sc.id];
-      if (select.value !== "frame") delete ratios[sc.id];  // only Border scenes keep a shape
-      saveSetting({ scene_map: next, scene_ratio: ratios });
+      const shapes = { ...settings.scene_shape };
+      if (select.value !== "frame") { delete ratios[sc.id]; delete shapes[sc.id]; }  // only Border scenes keep their shapes
+      saveSetting({ scene_map: next, scene_ratio: ratios, scene_shape: shapes });
     };
     row.append(label, select);
-    if (map[sc.id] === "frame") {  // this scene's own Border window shape
-      const ratio = document.createElement("select");
-      ratio.className = "field";
-      ratio.style.flex = "0 0 170px";
-      ratio.setAttribute("aria-label", sc.name + " Border window shape");
-      ratio.append(new Option(`Default (${settings.frame_ratio})`, ""), ...FRAME_RATIOS.map((r) => new Option(r, r)));
-      ratio.value = settings.scene_ratio[sc.id] || "";
-      ratio.onchange = () => {
-        const next = { ...settings.scene_ratio };
-        if (ratio.value) next[sc.id] = ratio.value; else delete next[sc.id];
-        saveSetting({ scene_ratio: next });
-      };
-      row.append(ratio);
+    if (map[sc.id] === "frame") {  // this scene's own Border window shapes: normal and vertical
+      for (const [key, fallback, what] of [["scene_ratio", "frame_ratio", "Normal"], ["scene_shape", "frame_shape", "Vertical"]]) {
+        const pick = document.createElement("select");
+        pick.className = "field";
+        pick.style.flex = "0 0 190px";
+        pick.setAttribute("aria-label", `${sc.name}: ${what.toLowerCase()} Border window shape`);
+        pick.append(new Option(`${what}: default (${settings[fallback]})`, ""), ...FRAME_RATIOS.map((r) => new Option(`${what}: ${r}`, r)));
+        pick.value = settings[key][sc.id] || "";
+        pick.onchange = () => {
+          const next = { ...settings[key] };
+          if (pick.value) next[sc.id] = pick.value; else delete next[sc.id];
+          saveSetting({ [key]: next });
+        };
+        row.append(pick);
+      }
     }
     return row;
   }) : [Object.assign(document.createElement("p"), { textContent: "Connect Streamlabs scenes above to choose a screen per scene. Until then, use Show now." })]));

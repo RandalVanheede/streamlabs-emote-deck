@@ -42,7 +42,7 @@ PNGTUBER_HTML = Path(__file__).parent / "ui" / "pngtuber.html"
 ALERTS_HTML = Path(__file__).parent / "ui" / "alerts.html"
 ART_JS = Path(__file__).parent / "ui" / "art.js"  # the mascot and icons, shared by the screens and the alerts
 TALK_HOLD = 0.25  # seconds the avatar keeps talking after the level drops, so it doesn't flicker between words
-SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "frame_size", "frame_ratio", "scene_ratio", "frame_shape", "schedule", "bar_items", "recent", "puller")
+SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "frame_size", "frame_ratio", "scene_ratio", "frame_shape", "scene_shape", "schedule", "bar_items", "recent", "puller")
 TEST_ALERTS = {"follow": ("New follower", ""), "sub": ("Resub", "6 months, tier 1"), "bits": ("Cheer", "100 bits"),
                "power_up": ("Power-up", "Gigantify Kappa, 50 bits"), "raid": ("Raid", "42 viewers"),
                "streak": ("Watch streak", "5 streams in a row"), "donation": ("Charity donation", "5.00 EUR for Save the Bees")}
@@ -939,7 +939,8 @@ class HTTPServerManager:
         left = max(0.0, total - (time.time() - self._screen_since)) if self.screen == "ending" else total
         return {"screen": self.screen, "transition": cfg["transition_seconds"], "colors": cfg["colors"],
                 "ending_total": total, "ending_left": round(left, 1), "frame_size": cfg["frame_size"],
-                "frame_ratio": cfg["scene_ratio"].get(self.streamlabs.active, cfg["frame_ratio"]), "frame_shape": cfg["frame_shape"],
+                "frame_ratio": cfg["scene_ratio"].get(self.streamlabs.active, cfg["frame_ratio"]), 
+                "frame_shape": cfg["scene_shape"].get(self.streamlabs.active, cfg["frame_shape"]),
                 "upcoming": upcoming(cfg["schedule"], datetime.now()),
                 "bar": [item for item in BAR_ITEMS if cfg["bar_items"][item]], "recent": cfg["recent"], "puller": cfg["puller"]}
 

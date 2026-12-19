@@ -22,8 +22,8 @@ POSITIONS = ("center", "random", "top", "bottom", "left", "right", "top-left", "
 MAX_FILE_SIZE_MB = 10  # max single file size
 SCREENS = ("starting", "brb", "ending", "offline", "bar", "frame")  # must match the screens in ui/screens.html
 BAR_ITEMS = ("cheer", "sub", "follow", "donation")
-FRAME_SHAPES = ("16:9", "4:3", "1:1", "4:5")  # the vertical Border's game window, width:height
-FRAME_RATIOS = ("4:3", "16:10", "16:9", "18:9", "21:9", "32:9")  # the normal Border's game window, width:height
+# The Border's game window shapes, width:height, for the normal and the vertical layout (must match FRAME_RATIOS in ui/deck.html)
+FRAME_RATIOS = ("4:5", "3:4", "1:1", "5:4", "4:3", "3:2", "16:10", "16:9", "18:9", "19:9", "19.5:9", "20:9", "21:9", "32:9")
 DEFAULT_PULLER = {"image": "", "size": 21, "x": 50, "y": 0}  # transition character: uploaded file ("" = built-in mascot), vw / % / vw
 DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
 PNGTUBER_FRAMES = ("idle", "talk", "idle_blink", "talk_blink")  # uploaded file names, "" = none
@@ -59,6 +59,10 @@ def _recent(v):
         for x in v.values())
 
 
+def _scene_shapes(v):
+    return isinstance(v, dict) and len(v) <= 200 and all(isinstance(k, str) and len(k) <= 200 and x in FRAME_RATIOS for k, x in v.items())
+
+
 SETTINGS = {
     "size": (256, _number(64, 1024), "Size must be 64 to 1024 pixels"),
     "position": ("center", lambda v: v in ("center", "random"), "Position must be 'center' or 'random'"),
@@ -83,11 +87,11 @@ SETTINGS = {
     "ending_minutes": (5, lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 120,
                        "The Ending soon timer is 0 (off) to 120 whole minutes"),
     "frame_size": (70, _number(40, 78), "The game window on the Border screen is 40 to 78% of the screen width"),
-    "frame_ratio": ("16:9", lambda v: v in FRAME_RATIOS, "The Border's game window is 4:3, 16:10, 16:9, 18:9, 21:9 or 32:9"),
-    "scene_ratio": ({}, lambda v: isinstance(v, dict) and len(v) <= 200 and all(isinstance(k, str) and len(k) <= 200 and x in FRAME_RATIOS
-                                                                             for k, x in v.items()),
-                    "Each Border scene's game window is 4:3, 16:10, 16:9, 18:9, 21:9 or 32:9"),  # per Streamlabs scene; else frame_ratio
-    "frame_shape": ("16:9", lambda v: v in FRAME_SHAPES, "The vertical Border's game window is 16:9, 4:3, 1:1 or 4:5"),
+    "frame_ratio": ("16:9", lambda v: v in FRAME_RATIOS, "The Border's game window is one of the listed shapes, from 4:5 to 32:9"),
+    "frame_shape": ("16:9", lambda v: v in FRAME_RATIOS, "The vertical Border's game window is one of the listed shapes, from 4:5 to 32:9"),
+    # Per Streamlabs scene id, else frame_ratio / frame_shape
+    "scene_ratio": ({}, _scene_shapes, "Each Border scene's game window is one of the listed shapes, from 4:5 to 32:9"),
+    "scene_shape": ({}, _scene_shapes, "Each Border scene's vertical game window is one of the listed shapes, from 4:5 to 32:9"),
     "schedule": ([], _schedule, "Each stream needs a day, a time (HH:MM) and every, even or odd weeks; at most 21"),
     "bar_items": ({item: True for item in BAR_ITEMS},
                   lambda v: isinstance(v, dict) and set(v) == set(BAR_ITEMS) and all(isinstance(x, bool) for x in v.values()),

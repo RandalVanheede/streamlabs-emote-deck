@@ -129,7 +129,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
   .lab { gap: 1.8vw; padding: .6vw 0 .6vw 2.4vw; border-left-width: .3vw; border-radius: 1.8vw; }
   .lab svg { width: 6vw; height: 6vw; }
   .lab small { font-size: 2.2vw; } .lab b { font-size: 3.4vw; } .lab em { font-size: 2.4vw; }
-  .frame { --m: 3vw; --gw: calc(100vw - 2 * var(--m)); --gh: calc(var(--gw) * var(--ar, .5625)); --hx: var(--m); --hy: 30vw; }
+  .frame { --m: 3vw; --hy: 30vw; --gw: min(calc(100vw - 2 * var(--m)), calc((100vh - var(--hy) - 2 * var(--m)) / var(--ar, .5625)));
+    --gh: calc(var(--gw) * var(--ar, .5625)); --hx: calc((100vw - var(--gw)) / 2); }  /* full width; a too tall shape narrower, centred */
   .window { border-width: .8vw; border-radius: 2.4vw; left: calc(var(--hx) - .8vw); top: calc(var(--hy) - .8vw);
     width: calc(var(--gw) + 1.6vw); height: calc(var(--gh) + 1.6vw); box-shadow: 0 0 2vw var(--cyan), inset 0 0 1.8vw var(--cyan-a); }
   .rail { height: 6vw; border-radius: 3vw; border-top-width: .5vw; }

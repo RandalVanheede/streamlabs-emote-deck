@@ -675,6 +675,10 @@ def main():
     assert wait_for(lambda: screen_states[-1]["frame_ratio"] == "4:3")
     patch_settings({"scene_ratio": {"s1": "32:9"}})  # s2 back to the default
     assert wait_for(lambda: screen_states[-1]["frame_ratio"] == "21:9")
+    patch_settings({"scene_shape": {"s2": "19.5:9"}})  # and its own vertical shape
+    assert wait_for(lambda: screen_states[-1]["frame_shape"] == "19.5:9")
+    patch_settings({"scene_shape": {}})
+    assert wait_for(lambda: screen_states[-1]["frame_shape"] == "4:5")
     patch_settings({"puller": {"image": "", "size": 30, "x": 40.5, "y": -3}})
     assert wait_for(lambda: screen_states[-1]["puller"]["size"] == 30)
     from PIL import Image as PILImage, ImageDraw  # a GIF on a solid background, for the transition character upload
@@ -709,7 +713,7 @@ def main():
     assert wait_for(lambda: screen_states[-1]["screen"] == "none")
     for bad in ({"scene_map": {"s1": "party"}}, {"scene_map": []}, {"transition_seconds": 0}, {"transition_seconds": 7},
                 {"ending_minutes": 2.5}, {"ending_minutes": -1},
-                {"frame_size": 39}, {"frame_size": 79}, {"frame_shape": "9:16"}, {"frame_shape": ""}, {"frame_ratio": "1:1"}, {"frame_ratio": None}, {"scene_ratio": {"s1": "1:1"}}, {"scene_ratio": ["16:9"]}, {"frame_size": "70"}, {"frame_size": True}, {"colors": {"ground": "#002ec1"}},
+                {"frame_size": 39}, {"frame_size": 79}, {"frame_shape": "9:16"}, {"scene_shape": {"s1": "9:16"}}, {"scene_shape": "16:9"}, {"frame_shape": ""}, {"frame_ratio": "2:1"}, {"frame_ratio": None}, {"scene_ratio": {"s1": "9:16"}}, {"scene_ratio": ["16:9"]}, {"frame_size": "70"}, {"frame_size": True}, {"colors": {"ground": "#002ec1"}},
                 {"colors": {"ground": "red", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}},
                 {"bar_items": {"cheer": True}}, {"bar_items": {"cheer": 1, "sub": True, "follow": True, "donation": True}},
                 {"schedule": [{"day": 7, "time": "19:00", "weeks": "every"}]}, {"schedule": [{"day": 1, "time": "24:00", "weeks": "every"}]},

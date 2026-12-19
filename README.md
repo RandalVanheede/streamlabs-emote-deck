@@ -52,11 +52,11 @@ python -m emote_spawner
    The token is kept in `settings.json`, like the spawn token; clear the field to turn it off. The address
    (`ws://127.0.0.1:59650/api/websocket`) is `streamlabs_url` in `emote_spawner/config.py`.
 9. Stream screens: Starting soon, Be right back, Ending soon, Offline, a top bar over gameplay and a Border (the top bar
-   and artwork around a smaller game window, 40–78% of the width in a shape from 4:3 to 32:9, with room on the left for the PNGtuber), with a mascot that
+   and artwork around a smaller game window, 40–78% of the width in a shape from 4:5 to 32:9 (19:9 and 19.5:9 included), with room on the left for the PNGtuber), with a mascot that
    pulls the next screen down. Add one **Browser Source** (1920×1080) with `http://127.0.0.1:8765/screens` to a scene,
    then add it to your other scenes with **Add Existing Source** so they share one page. In its properties turn off
    **Shutdown source when not visible** and **Refresh browser when scene becomes active**, and set the Streamlabs scene
-   transition to **Cut**. In **Settings → Stream screens** pick which screen each Streamlabs scene shows, and for a Border scene its own game window shape (needs the
+   transition to **Cut**. In **Settings → Stream screens** pick which screen each Streamlabs scene shows, and for a Border scene its own normal and vertical game window shape (needs the
    Streamlabs scenes token from step 8); unmapped scenes show nothing. **Show now** switches by hand until the next
    Streamlabs scene switch. Also there: transition length, the Ending soon timer (counts down from when it comes up;
    0 hides it), four colours, which top bar items show, and the streams listed on Offline (day, time, every / even /
@@ -67,8 +67,8 @@ python -m emote_spawner
    **Vertical output** (Streamlabs Dual Output, for TikTok or Shorts): a source shared by both outputs is one page at one
    size, so add a second **Browser Source** at **1080×1920** with the same URL and show it only in the vertical output.
    A source taller than wide switches to the portrait layout by itself: the sign stacks, the top bar wraps to two rows
-   and the Border's game window is full width under it, in the shape picked at **Vertical Border window** (16:9, 4:3,
-   1:1 or 4:5; crop the game capture to match), with the PNGtuber below. The alerts and emote overlay pages work the
+   and the Border's game window is full width under it, in the shape picked at **Vertical Border window** (4:5 to
+   32:9, or per Border scene; crop the game capture to match), with the PNGtuber below. The alerts and emote overlay pages work the
    same way: add a 1080×1920 copy for the vertical output.
 10. Alerts: follows, subs (new, resubs, gifts), cheers (a bigger alert from **Big cheer from** bits on), power-ups,
    raids, watch streaks and (charity) donations, shown one at a time at the top with the mascot, in the stream screen
