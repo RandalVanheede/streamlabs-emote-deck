@@ -425,7 +425,8 @@ select.field { cursor: pointer; }
     </section>
     <section aria-labelledby="scr-h">
       <h3 id="scr-h">Stream screens</h3>
-      <p>Starting soon, Be right back, Ending soon, Offline and a top bar with your latest supporters. Add this browser
+      <p>Starting soon, Be right back, Ending soon, Offline, a top bar with your latest supporters, and a Border: the top bar
+        and artwork around a smaller game window, with room on the left for your PNGtuber. Add this browser
         source (1920×1080) to one Streamlabs scene, then add it to your other scenes with <b>Add Existing Source</b> so they all
         share it. Turn off <b>Shutdown source when not visible</b> and <b>Refresh browser when scene becomes active</b>, and set
         the Streamlabs scene transition to <b>Cut</b>: the mascot does the transition.</p>
@@ -450,6 +451,11 @@ select.field { cursor: pointer; }
         <label for="set-ending">Ending soon timer</label>
         <input id="set-ending" class="field" type="number" min="0" max="120" step="1" style="flex: 0 0 90px">
         <p>minutes, 0 hides the timer</p>
+      </div>
+      <div class="row">
+        <label for="set-frame">Border game window</label>
+        <input id="set-frame" class="field" type="number" min="40" max="78" step="1" style="flex: 0 0 90px">
+        <p>% of the screen width; put the game capture and the PNGtuber source in the free spaces</p>
       </div>
       <div class="row">
         <label>Transition character</label>
@@ -1057,7 +1063,7 @@ setInterval(async () => {  // live level meter, only while the PNGtuber page of 
 }, 100);
 
 // Stream screens
-const SCREENS = { "": "Nothing", starting: "Starting soon", brb: "Be right back", ending: "Ending soon", offline: "Offline", bar: "Top bar" };
+const SCREENS = { "": "Nothing", starting: "Starting soon", brb: "Be right back", ending: "Ending soon", offline: "Offline", bar: "Top bar", frame: "Border" };
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const DEFAULT_COLORS = { ground: "#002ec1", night: "#170736", accent: "#f80af8", glow: "#01c9fd" };
 let sceneList = [];
@@ -1086,6 +1092,7 @@ function renderScreens() {
   }) : [Object.assign(document.createElement("p"), { textContent: "Connect Streamlabs scenes above to choose a screen per scene. Until then, use Show now." })]));
   $("set-transition").value = settings.transition_seconds;
   $("set-ending").value = settings.ending_minutes;
+  $("set-frame").value = settings.frame_size;
   const p = settings.puller;
   $("puller-preview").hidden = !p.image;
   if (p.image) $("puller-preview").src = "/screens/character/" + enc(p.image);
@@ -1151,6 +1158,7 @@ function renderScreenNow(current) {
 }
 $("set-transition").onchange = () => saveSetting({ transition_seconds: Number($("set-transition").value) });
 $("set-ending").onchange = () => saveSetting({ ending_minutes: Number($("set-ending").value) });
+$("set-frame").onchange = () => saveSetting({ frame_size: Number($("set-frame").value) });
 $("puller-upload").onclick = () => $("pick-puller").click();
 $("puller-reset").onclick = () => saveSetting({ puller: { ...settings.puller, image: "" } });
 $("pick-puller").onchange = async (ev) => {

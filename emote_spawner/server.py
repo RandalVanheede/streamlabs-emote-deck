@@ -39,7 +39,7 @@ REMOTE_HTML = Path(__file__).parent / "ui" / "remote.html"
 SCREENS_HTML = Path(__file__).parent / "ui" / "screens.html"
 PNGTUBER_HTML = Path(__file__).parent / "ui" / "pngtuber.html"
 TALK_HOLD = 0.25  # seconds the avatar keeps talking after the level drops, so it doesn't flicker between words
-SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "schedule", "bar_items", "recent", "puller")
+SCREEN_SETTINGS = ("scene_map", "transition_seconds", "colors", "ending_minutes", "frame_size", "schedule", "bar_items", "recent", "puller")
 SOCKET_URL = "wss://sockets.streamlabs.com/socket.io/"  # Streamlabs Socket API (latest cheer, sub, follow, donation)
 APP_ICON = Path(__file__).parent / "ui" / "icon.png"  # inside the package so --collect-data bundles it
 MANIFEST = {
@@ -400,7 +400,7 @@ class HTTPServerManager:
         async def events(request: Request):
             return event_stream(request, self._clients)
 
-        # Stream screens (Starting soon, BRB, Ending soon, Offline, top bar): one shared Browser Source
+        # Stream screens (Starting soon, BRB, Ending soon, Offline, top bar, border): one shared Browser Source
         @app.get("/screens", include_in_schema=False)
         async def screens_page():
             return FileResponse(SCREENS_HTML, headers={"Cache-Control": "no-cache"})
@@ -840,7 +840,7 @@ class HTTPServerManager:
         total = cfg["ending_minutes"] * 60
         left = max(0.0, total - (time.time() - self._screen_since)) if self.screen == "ending" else total
         return {"screen": self.screen, "transition": cfg["transition_seconds"], "colors": cfg["colors"],
-                "ending_total": total, "ending_left": round(left, 1),
+                "ending_total": total, "ending_left": round(left, 1), "frame_size": cfg["frame_size"],
                 "upcoming": upcoming(cfg["schedule"], datetime.now()),
                 "bar": [item for item in BAR_ITEMS if cfg["bar_items"][item]], "recent": cfg["recent"], "puller": cfg["puller"]}
 

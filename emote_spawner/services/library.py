@@ -19,7 +19,7 @@ ANIMATIONS = (
 COLORS = ("none", "rainbow", "flash")  # must match .c-* classes in the overlay
 POSITIONS = ("center", "random", "top", "bottom", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right")
 MAX_FILE_SIZE_MB = 10  # max single file size
-SCREENS = ("starting", "brb", "ending", "offline", "bar")  # must match the screens in ui/screens.html
+SCREENS = ("starting", "brb", "ending", "offline", "bar", "frame")  # must match the screens in ui/screens.html
 BAR_ITEMS = ("cheer", "sub", "follow", "donation")
 DEFAULT_PULLER = {"image": "", "size": 21, "x": 50, "y": 0}  # transition character: uploaded file ("" = built-in mascot), vw / % / vw
 DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
@@ -76,6 +76,7 @@ SETTINGS = {
                "Colours are #rrggbb values for ground, night, accent and glow"),
     "ending_minutes": (5, lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 120,
                        "The Ending soon timer is 0 (off) to 120 whole minutes"),
+    "frame_size": (70, _number(40, 78), "The game window on the Border screen is 40 to 78% of the screen width"),
     "schedule": ([], _schedule, "Each stream needs a day, a time (HH:MM) and every, even or odd weeks; at most 21"),
     "bar_items": ({item: True for item in BAR_ITEMS},
                   lambda v: isinstance(v, dict) and set(v) == set(BAR_ITEMS) and all(isinstance(x, bool) for x in v.values()),

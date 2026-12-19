@@ -565,6 +565,9 @@ def main():
     assert last["bar"] == ["cheer", "sub", "follow"] and last["ending_total"] == 600, last
     assert last["upcoming"] and all(u["day"] == "Sat" and u["time"] == "15:00" for u in last["upcoming"]), last  # any date: uses today
     assert last["puller"] == {"image": "", "size": 21, "x": 50, "y": 0}, last  # built-in mascot by default
+    assert last["frame_size"] == 70, last
+    patch_settings({"frame_size": 60.5, "scene_map": {"s1": "brb", "s2": "frame"}})
+    assert wait_for(lambda: screen_states[-1]["frame_size"] == 60.5 and screen_states[-1]["screen"] == "frame")
     patch_settings({"puller": {"image": "", "size": 30, "x": 40.5, "y": -3}})
     assert wait_for(lambda: screen_states[-1]["puller"]["size"] == 30)
     from PIL import Image as PILImage, ImageDraw  # a GIF on a solid background, for the transition character upload
@@ -598,7 +601,8 @@ def main():
     sl_push({"resourceId": "ScenesService.sceneSwitched", "data": {"id": "s9", "name": "Unmapped"}})
     assert wait_for(lambda: screen_states[-1]["screen"] == "none")
     for bad in ({"scene_map": {"s1": "party"}}, {"scene_map": []}, {"transition_seconds": 0}, {"transition_seconds": 7},
-                {"ending_minutes": 2.5}, {"ending_minutes": -1}, {"colors": {"ground": "#002ec1"}},
+                {"ending_minutes": 2.5}, {"ending_minutes": -1},
+                {"frame_size": 39}, {"frame_size": 79}, {"frame_size": "70"}, {"frame_size": True}, {"colors": {"ground": "#002ec1"}},
                 {"colors": {"ground": "red", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}},
                 {"bar_items": {"cheer": True}}, {"bar_items": {"cheer": 1, "sub": True, "follow": True, "donation": True}},
                 {"schedule": [{"day": 7, "time": "19:00", "weeks": "every"}]}, {"schedule": [{"day": 1, "time": "24:00", "weeks": "every"}]},

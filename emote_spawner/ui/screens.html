@@ -78,6 +78,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .lab.new { animation: flash 1.6s ease-in-out 3; }
 @keyframes flash { 50% { background: var(--pink-a); } }
 
+/* Border: the top bar and the artwork around a smaller game window (the transparent hole); the free column on the left
+   is for the PNGtuber source. --gw (the game width) comes from the settings. The hole is square: the rounded .window
+   border covers its corners (border >= 0.3 x radius). */
+.frame { place-items: start stretch; padding: 0; background: transparent; --gw: 70vw; --gh: calc(var(--gw) * 9 / 16); --m: 1.6vw; }
+.fbg { position: absolute; inset: 0; background: linear-gradient(180deg, var(--g-top) 0%, var(--blue) 55%, var(--g-bot) 100%);
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    calc(100% - var(--m) - var(--gw)) calc(100% - var(--m) - var(--gh)), calc(100% - var(--m)) calc(100% - var(--m) - var(--gh)),
+    calc(100% - var(--m)) calc(100% - var(--m)), calc(100% - var(--m) - var(--gw)) calc(100% - var(--m)),
+    calc(100% - var(--m) - var(--gw)) calc(100% - var(--m) - var(--gh))); }  /* back to the hole's first corner: no seam */
+.window { position: absolute; z-index: 2; right: calc(var(--m) - .45vw); bottom: calc(var(--m) - .45vw);
+  width: calc(var(--gw) + .9vw); height: calc(var(--gh) + .9vw); border: .45vw solid var(--cyan); border-radius: 1.4vw;
+  box-shadow: 0 0 1.2vw var(--cyan), inset 0 0 1vw var(--cyan-a); }
+
 /* The pull-down transition: the mascot hangs from a rail and drags the next screen down */
 .pull { position: absolute; inset: 0; z-index: 9; pointer-events: none; transform: translateY(-200%); }
 .rail { position: absolute; left: -2%; right: -2%; bottom: 0; height: 3.4vw; border-radius: 1.7vw; border-top: .3vw solid var(--cyan);
@@ -129,7 +142,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 </section>
 
 <section class="scene ov" data-id="bar" hidden>
-  <div class="topbar" id="topbar"><svg class="mini" viewBox="0 0 140 130"></svg></div>
+  <div class="topbar"><svg class="mini" viewBox="0 0 140 130"></svg></div>
+</section>
+
+<section class="scene frame" data-id="frame" hidden>
+  <div class="fbg"></div>
+  <div class="topbar"><svg class="mini" viewBox="0 0 140 130"></svg></div>
+  <div class="window"></div>
 </section>
 
 <script>
@@ -299,11 +318,11 @@ function render() {  // (re)draw all generated artwork in the current colours
     s.querySelectorAll(".gen").forEach((el) => el.remove());
     if (s.classList.contains("ov")) continue;
     const off = s.classList.contains("off");
-    s.querySelector(".mascot").innerHTML = mascot(s.dataset.face, s.dataset.acc, off);
-    s.insertAdjacentHTML("afterbegin", backdrop(off) + sprites(off ? [C.accent, C.glow, "#ffffff", mix(C.ground, "#ffffff", .55)] : [C.accent, C.glow, "#ffffff"]));
+    if (s.querySelector(".mascot")) s.querySelector(".mascot").innerHTML = mascot(s.dataset.face, s.dataset.acc, off);
+    (s.querySelector(".fbg") || s).insertAdjacentHTML("afterbegin", backdrop(off) + sprites(off ? [C.accent, C.glow, "#ffffff", mix(C.ground, "#ffffff", .55)] : [C.accent, C.glow, "#ffffff"]));
   }
   document.querySelector(".pm").innerHTML = pullMascot();
-  document.querySelector(".topbar .mini").innerHTML = mascot("awake", "phones", false);
+  document.querySelectorAll(".topbar .mini").forEach((m) => (m.innerHTML = mascot("awake", "phones", false)));
   barKey = "";  // icons use the colours too
 }
 
@@ -313,18 +332,19 @@ function renderBar(items, recent) {
   const key = JSON.stringify([items, recent]);
   if (key === barKey) return;
   barKey = key;
-  const bar = $("topbar");
-  bar.querySelectorAll(".lab").forEach((el) => el.remove());
-  bar.style.gridTemplateColumns = `auto repeat(${items.length}, minmax(0, 1fr))`;
-  for (const item of items) {
-    const r = recent[item], lab = document.createElement("div");
-    lab.className = "lab";
-    lab.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${icon(item)}</svg><div><small></small><b></b><em></em></div>`;
-    lab.querySelector("small").textContent = LABELS[item];
-    lab.querySelector("b").textContent = r ? r.name : "no one yet";  // names come from viewers: text only, never markup
-    lab.querySelector("em").textContent = r ? r.detail : "";
-    if (r && lastRecent[item] && JSON.stringify(r) !== JSON.stringify(lastRecent[item])) lab.classList.add("new");
-    bar.append(lab);
+  for (const bar of document.querySelectorAll(".topbar")) {  // the plain top bar and the one in the Border
+    bar.querySelectorAll(".lab").forEach((el) => el.remove());
+    bar.style.gridTemplateColumns = `auto repeat(${items.length}, minmax(0, 1fr))`;
+    for (const item of items) {
+      const r = recent[item], lab = document.createElement("div");
+      lab.className = "lab";
+      lab.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${icon(item)}</svg><div><small></small><b></b><em></em></div>`;
+      lab.querySelector("small").textContent = LABELS[item];
+      lab.querySelector("b").textContent = r ? r.name : "no one yet";  // names come from viewers: text only, never markup
+      lab.querySelector("em").textContent = r ? r.detail : "";
+      if (r && lastRecent[item] && JSON.stringify(r) !== JSON.stringify(lastRecent[item])) lab.classList.add("new");
+      bar.append(lab);
+    }
   }
   lastRecent = recent;
 }
@@ -420,6 +440,7 @@ function apply(state) {
   endTotal = state.ending_total;
   tick();
   setPuller(state.puller);
+  document.querySelector(".frame").style.setProperty("--gw", state.frame_size + "vw");
   renderSchedule(state.upcoming);
   renderBar(state.bar, state.recent);
   go(state.screen === "none" ? null : state.screen);
