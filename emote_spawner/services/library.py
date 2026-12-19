@@ -84,6 +84,9 @@ SETTINGS = {
                        "The Ending soon timer is 0 (off) to 120 whole minutes"),
     "frame_size": (70, _number(40, 78), "The game window on the Border screen is 40 to 78% of the screen width"),
     "frame_ratio": ("16:9", lambda v: v in FRAME_RATIOS, "The Border's game window is 4:3, 16:10, 16:9, 18:9, 21:9 or 32:9"),
+    "scene_ratio": ({}, lambda v: isinstance(v, dict) and len(v) <= 200 and all(isinstance(k, str) and len(k) <= 200 and x in FRAME_RATIOS
+                                                                             for k, x in v.items()),
+                    "Each Border scene's game window is 4:3, 16:10, 16:9, 18:9, 21:9 or 32:9"),  # per Streamlabs scene; else frame_ratio
     "frame_shape": ("16:9", lambda v: v in FRAME_SHAPES, "The vertical Border's game window is 16:9, 4:3, 1:1 or 4:5"),
     "schedule": ([], _schedule, "Each stream needs a day, a time (HH:MM) and every, even or odd weeks; at most 21"),
     "bar_items": ({item: True for item in BAR_ITEMS},

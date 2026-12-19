@@ -56,7 +56,7 @@ python -m emote_spawner
    pulls the next screen down. Add one **Browser Source** (1920×1080) with `http://127.0.0.1:8765/screens` to a scene,
    then add it to your other scenes with **Add Existing Source** so they share one page. In its properties turn off
    **Shutdown source when not visible** and **Refresh browser when scene becomes active**, and set the Streamlabs scene
-   transition to **Cut**. In **Settings → Stream screens** pick which screen each Streamlabs scene shows (needs the
+   transition to **Cut**. In **Settings → Stream screens** pick which screen each Streamlabs scene shows, and for a Border scene its own game window shape (needs the
    Streamlabs scenes token from step 8); unmapped scenes show nothing. **Show now** switches by hand until the next
    Streamlabs scene switch. Also there: transition length, the Ending soon timer (counts down from when it comes up;
    0 hides it), four colours, which top bar items show, and the streams listed on Offline (day, time, every / even /
