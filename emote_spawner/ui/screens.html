@@ -81,11 +81,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 @keyframes flash { 50% { background: var(--pink-a); } }
 
 /* Border: the top bar and the artwork around a smaller game window (the transparent hole); the free column on the left
-   is for the PNGtuber source. --size (the game width) and --ar (the vertical window's height:width) come from the
-   settings. The hole is --gw x --gh at (--hx, --hy). It is square: the rounded .window border covers its corners
+   is for the PNGtuber source. --size (the game width), --lar and --ar (the window's height:width, normal and vertical)
+   come from the settings. A shape too tall for the space under the top bar gets narrower. The hole is --gw x --gh at (--hx, --hy). It is square: the rounded .window border covers its corners
    (border >= 0.3 x radius). */
 .frame { place-items: start stretch; padding: 0; background: transparent; --m: 1.6vw;
-  --gw: var(--size, 70vw); --gh: calc(var(--gw) * 9 / 16); --hx: calc(100vw - var(--m) - var(--gw)); --hy: calc(100vh - var(--m) - var(--gh)); }
+  --gw: min(var(--size, 70vw), calc((100vh - var(--m) - 10.5vw) / var(--lar, .5625))); --gh: calc(var(--gw) * var(--lar, .5625)); --hx: calc(100vw - var(--m) - var(--gw)); --hy: calc(100vh - var(--m) - var(--gh)); }
 .fbg { position: absolute; inset: 0; background: linear-gradient(180deg, var(--g-top) 0%, var(--blue) 55%, var(--g-bot) 100%);
   clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
     var(--hx) var(--hy), calc(var(--hx) + var(--gw)) var(--hy), calc(var(--hx) + var(--gw)) calc(var(--hy) + var(--gh)),
@@ -415,9 +415,10 @@ function apply(state) {
   endTotal = state.ending_total;
   tick();
   setPuller(state.puller);
-  const frame = document.querySelector(".frame"), [w, h] = state.frame_shape.split(":");
+  const frame = document.querySelector(".frame"), ratio = (r) => { const [w, h] = r.split(":"); return h / w; };
   frame.style.setProperty("--size", state.frame_size + "vw");
-  frame.style.setProperty("--ar", h / w);
+  frame.style.setProperty("--lar", ratio(state.frame_ratio));
+  frame.style.setProperty("--ar", ratio(state.frame_shape));
   renderSchedule(state.upcoming);
   renderBar(state.bar, state.recent);
   go(state.screen === "none" ? null : state.screen);

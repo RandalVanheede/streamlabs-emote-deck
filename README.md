@@ -52,7 +52,7 @@ python -m emote_spawner
    The token is kept in `settings.json`, like the spawn token; clear the field to turn it off. The address
    (`ws://127.0.0.1:59650/api/websocket`) is `streamlabs_url` in `emote_spawner/config.py`.
 9. Stream screens: Starting soon, Be right back, Ending soon, Offline, a top bar over gameplay and a Border (the top bar
-   and artwork around a smaller game window, 40–78% of the width, with room on the left for the PNGtuber), with a mascot that
+   and artwork around a smaller game window, 40–78% of the width in a shape from 4:3 to 32:9, with room on the left for the PNGtuber), with a mascot that
    pulls the next screen down. Add one **Browser Source** (1920×1080) with `http://127.0.0.1:8765/screens` to a scene,
    then add it to your other scenes with **Add Existing Source** so they share one page. In its properties turn off
    **Shutdown source when not visible** and **Refresh browser when scene becomes active**, and set the Streamlabs scene

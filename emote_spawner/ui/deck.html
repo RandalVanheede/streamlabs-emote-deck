@@ -459,6 +459,14 @@ select.field { cursor: pointer; }
         <p>% of the screen width; put the game capture and the PNGtuber source in the free spaces</p>
       </div>
       <div class="row">
+        <label for="set-frame-ratio">Border window shape</label>
+        <select id="set-frame-ratio" class="field" style="flex: 0 0 120px">
+          <option value="4:3">4:3 (old games)</option><option value="16:10">16:10</option><option value="16:9">16:9 (most games)</option>
+          <option value="18:9">18:9</option><option value="21:9">21:9 (ultrawide)</option><option value="32:9">32:9 (super ultrawide)</option>
+        </select>
+        <p>match the game's resolution; a tall shape gets narrower to fit under the top bar</p>
+      </div>
+      <div class="row">
         <label for="set-frame-shape">Vertical Border window</label>
         <select id="set-frame-shape" class="field" style="flex: 0 0 120px">
           <option value="16:9">16:9 (whole game)</option><option value="4:3">4:3</option><option value="1:1">1:1 (square)</option><option value="4:5">4:5 (tall)</option>
@@ -1128,6 +1136,7 @@ function renderScreens() {
   $("set-transition").value = settings.transition_seconds;
   $("set-ending").value = settings.ending_minutes;
   $("set-frame").value = settings.frame_size;
+  $("set-frame-ratio").value = settings.frame_ratio;
   $("set-frame-shape").value = settings.frame_shape;
   const p = settings.puller;
   $("puller-preview").hidden = !p.image;
@@ -1195,6 +1204,7 @@ function renderScreenNow(current) {
 $("set-transition").onchange = () => saveSetting({ transition_seconds: Number($("set-transition").value) });
 $("set-ending").onchange = () => saveSetting({ ending_minutes: Number($("set-ending").value) });
 $("set-frame").onchange = () => saveSetting({ frame_size: Number($("set-frame").value) });
+$("set-frame-ratio").onchange = () => saveSetting({ frame_ratio: $("set-frame-ratio").value });
 $("set-frame-shape").onchange = () => saveSetting({ frame_shape: $("set-frame-shape").value });
 
 // Alerts

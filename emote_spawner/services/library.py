@@ -23,6 +23,7 @@ MAX_FILE_SIZE_MB = 10  # max single file size
 SCREENS = ("starting", "brb", "ending", "offline", "bar", "frame")  # must match the screens in ui/screens.html
 BAR_ITEMS = ("cheer", "sub", "follow", "donation")
 FRAME_SHAPES = ("16:9", "4:3", "1:1", "4:5")  # the vertical Border's game window, width:height
+FRAME_RATIOS = ("4:3", "16:10", "16:9", "18:9", "21:9", "32:9")  # the normal Border's game window, width:height
 DEFAULT_PULLER = {"image": "", "size": 21, "x": 50, "y": 0}  # transition character: uploaded file ("" = built-in mascot), vw / % / vw
 DEFAULT_COLORS = {"ground": "#002ec1", "night": "#170736", "accent": "#f80af8", "glow": "#01c9fd"}
 PNGTUBER_FRAMES = ("idle", "talk", "idle_blink", "talk_blink")  # uploaded file names, "" = none
@@ -82,6 +83,7 @@ SETTINGS = {
     "ending_minutes": (5, lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 120,
                        "The Ending soon timer is 0 (off) to 120 whole minutes"),
     "frame_size": (70, _number(40, 78), "The game window on the Border screen is 40 to 78% of the screen width"),
+    "frame_ratio": ("16:9", lambda v: v in FRAME_RATIOS, "The Border's game window is 4:3, 16:10, 16:9, 18:9, 21:9 or 32:9"),
     "frame_shape": ("16:9", lambda v: v in FRAME_SHAPES, "The vertical Border's game window is 16:9, 4:3, 1:1 or 4:5"),
     "schedule": ([], _schedule, "Each stream needs a day, a time (HH:MM) and every, even or odd weeks; at most 21"),
     "bar_items": ({item: True for item in BAR_ITEMS},
